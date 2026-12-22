@@ -45,15 +45,6 @@ SAMPLES = [
         ]},
     },
     {
-        "file": "emp_openplan.mp4", "name": "Open-plan office · employee arrives", "module": "employee", "order": 3,
-        "credit": "Pexels video 5484894 by cottonbro studio (Pexels License); trimmed",
-        "zones": {"workstations": [
-            {"id": "d1", "name": "Desk 1", "employee_id": "e17", "points": rect(0.013, 0.462, 0.295, 1.000)},
-            {"id": "d2", "name": "Desk 2", "employee_id": "e19", "points": rect(0.404, 0.407, 0.554, 0.653)},
-            {"id": "d3", "name": "Desk 3", "employee_id": "e18", "points": rect(0.702, 0.440, 0.890, 0.690)},
-        ]},
-    },
-    {
         "file": "emp_office_leave.mp4", "name": "Office · employees leave their desks", "module": "employee", "order": 4,
         "credit": "Pexels video 8371851 by cottonbro studio (Pexels License)",
         "zones": {"workstations": [
@@ -73,13 +64,6 @@ SAMPLES = [
         "credit": "Pexels video 8371028 by cottonbro studio (Pexels License); extended",
         "zones": {"workstations": [
             {"id": "d1", "name": "Desk 1", "employee_id": "e1", "points": rect(0.10, 0.05, 0.90, 1.00)},
-        ]},
-    },
-    {
-        "file": "emp_reception.mp4", "name": "Service counter · staff and customers", "module": "employee", "order": 7,
-        "credit": "Pexels video 8465135 by cottonbro studio (Pexels License)",
-        "zones": {"workstations": [
-            {"id": "c1", "name": "Counter 1", "employee_id": "e2", "points": rect(0.28, 0.45, 0.56, 1.0)},
         ]},
     },
     {

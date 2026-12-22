@@ -25,11 +25,11 @@ const PREFERRED = [
   "Contact centre",
   "Manager's office",
   "Karachi road",
-  "Open-plan office",
+  "Office · employees leave",
   "Office · employee idle",
   "Parking garage",
-  "Service counter",
-  "Office · employees leave",
+  "Work floor",
+  "Phone call",
 ];
 /* events that go to the shared alert feed (posture changes stay on their tile) */
 const FEED_TYPES = new Set([

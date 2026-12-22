@@ -43,7 +43,7 @@ A. Employee Activity Monitoring
      Suggested sessions:
        Bank branch - customer service desks   (staff at their desks)
        Contact centre - 6 workstations        (many employees at once)
-       Open-plan office - employee arrives    (arrival at a desk)
+       Office - employees leave their desks   (standing up, walking away)
        Manager's office - steps away/returns  (break and return)
        Office - employee idle at desk         (idle alert)
    - Employee profile: click a name in the "Employees" list (or in

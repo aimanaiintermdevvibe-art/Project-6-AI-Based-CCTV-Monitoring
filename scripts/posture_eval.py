@@ -144,7 +144,8 @@ def main():
 
     by_vid = defaultdict(list)
     for g in gt:
-        by_vid[g["video"]].append(g)
+        if (REAL_DATA / "videos" / g["video"]).exists():     # labels of removed samples are kept
+            by_vid[g["video"]].append(g)
     vids = a.videos or sorted(by_vid)
     conf = Counter()
     per_vid = {}

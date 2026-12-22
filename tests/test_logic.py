@@ -199,6 +199,23 @@ def test_standing_up_behind_desk():
     assert ana.tracks[1].posture == "standing"
 
 
+def test_standing_among_seated_in_same_row():
+    """Legs hidden by the same desk row: a clearly higher head is standing, a slightly higher one is not."""
+    ana = _desk_analyzer()
+    H = 400                                   # shoulder width 0.2 H = 80 px
+    for i in range(10):
+        t = i * 0.1
+        boxes = np.array([[100, 300, 220, 480],    # seated
+                          [250, 285, 370, 480],    # seated, sits a little taller (0.2 shoulder widths)
+                          [400, 180, 520, 480]],   # same row, head 1.5 shoulder widths higher: standing
+                         np.float32)
+        kp = np.stack([_kpts_upper(160, 300, H), _kpts_upper(310, 285, H), _kpts_upper(460, 180, H)])
+        ana.update(t, boxes, np.array([1, 2, 3]), kp)
+    assert ana.tracks[1].posture == "sitting"
+    assert ana.tracks[2].posture == "sitting"
+    assert ana.tracks[3].posture == "standing"
+
+
 def test_identity_survives_tracker_id_swap():
     """A colleague stands behind a seated employee; the tracker swaps their IDs."""
     s = merged_settings({"present_after": 1})

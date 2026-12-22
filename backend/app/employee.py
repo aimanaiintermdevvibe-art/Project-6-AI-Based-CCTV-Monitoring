@@ -114,6 +114,8 @@ POSTURE_SHARE = 0.4    # ... in at least this share of the recent frames
 RISE_GAP = 1.0         # standing up / sitting down: compare with the position this long ago
 RISE_NOW = 0.3         # ... using the last this-many seconds
 SPEED_SPAN = (0.8, 1.3)  # walking speed: movement since this long ago
+PEER_RISE = 0.75       # head this many shoulder widths above a seated person in the same row -> standing
+PEER_ROW = 0.7         # same row: box bottoms (desk / partition edge) within this many shoulder widths
 WALK_START = 0.15      # fast enough for this long -> walking
 WALK_STOP = 0.15       # slow enough for this long -> no longer walking
 # (tuned on the labelled demo frames: shorter measuring windows than RISE_GAP / SPEED_SPAN cost accuracy)
@@ -218,6 +220,30 @@ class EmployeeAnalyzer:
         if (max(k[i, 2] for i in hips) >= 0.8 and below >= 0.3 and thigh >= 0.5 and hip_ang >= 155
                 and (knee_ang is None or knee_ang >= 150)):
             return "standing"
+        return None
+
+    def _peer_evidence(self, tid: int, peers: list):
+        """'standing' when this person's head is clearly above a seated person in the same row.
+
+        People behind the same desk / partition line are at about the same distance
+        from the camera (similar shoulder width) and their boxes end at that edge, so a
+        much higher head there belongs to someone standing. Comparing across rows is
+        not reliable: seated people further back look just as high (checked on the
+        labelled demo frames: seated people in one row differ by at most 0.62
+        shoulder widths, standing ones are 0.8 - 1.6 higher).
+        """
+        me = next((p for p in peers if p[0] == tid), None)
+        if me is None or me[3] is None:
+            return None
+        for oid, top, bottom, w in peers:
+            if oid == tid or w is None or not 0.7 <= me[3] / max(w, 1.0) <= 1.43:
+                continue
+            mw = (w + me[3]) / 2
+            if abs(bottom - me[2]) > PEER_ROW * mw:
+                continue
+            other = self.tracks.get(oid)
+            if other is not None and other.body == "sitting" and (top - me[1]) / mw >= PEER_RISE:
+                return "standing"
         return None
 
     def _height_change(self, tr: PersonTrack, t: float):
@@ -392,6 +418,12 @@ class EmployeeAnalyzer:
             self.t_start = t
         seen = set()
         self._frame_ids = set(ids.tolist())   # everyone detected in this frame
+        peers = []                            # (id, box top, box bottom, shoulder width)
+        for i, tid in enumerate(ids.tolist()):
+            k = kpts[i] if kpts is not None and len(kpts) > i else None
+            w = (abs(float(k[L_SH, 0] - k[R_SH, 0]))
+                 if k is not None and min(k[L_SH, 2], k[R_SH, 2]) >= 0.5 else None)
+            peers.append((tid, float(xyxy[i][1]), float(xyxy[i][3]), w))
 
         for i, tid in enumerate(ids.tolist()):
             box = xyxy[i]
@@ -442,7 +474,7 @@ class EmployeeAnalyzer:
             # sitting / standing: clear evidence changes it, otherwise it is kept
             tr.speed = self._speed(tr, t)
             at_desk = tr.zone is not None
-            ev = self._leg_evidence(box, k) or self._height_change(tr, t)
+            ev = self._leg_evidence(box, k) or self._height_change(tr, t) or self._peer_evidence(tid, peers)
             if tr.body is None:
                 tr.body, tr.body_since = ev or self._prior(box, at_desk, t), t
             tr.raw.append((t, ev))
