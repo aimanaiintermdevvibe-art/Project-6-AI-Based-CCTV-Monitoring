@@ -15,7 +15,7 @@ const STATUS = {
 
 const DEMO_HISTORY = [
   { id: "s_901da9171c", video_name: "Bank branch · customer service desks", module: "employee", status: "completed", source_type: "file", started_at: Date.now() / 1000 - 3600, duration: 34.2, people_count: 3 },
-  { id: "s_b67122794e", video_name: "Contact centre · 6 workstations", module: "employee", status: "completed", source_type: "file", started_at: Date.now() / 1000 - 7200, duration: 19.9, people_count: 2 },
+  { id: "s_5e8cbeddea", video_name: "Phone call at desk · behaviour flags demo", module: "employee", status: "completed", source_type: "file", started_at: Date.now() / 1000 - 7200, duration: 23.0, people_count: 1 },
   { id: "s_9479bc8bf2", video_name: "Manager's office · steps away and returns", module: "employee", status: "completed", source_type: "file", started_at: Date.now() / 1000 - 10800, duration: 34.8, people_count: 1 },
   { id: "s_6b162e7412", video_name: "Work floor · restricted area alerts", module: "employee", status: "completed", source_type: "file", started_at: Date.now() / 1000 - 14400, duration: 75.9, people_count: 2 },
 ];

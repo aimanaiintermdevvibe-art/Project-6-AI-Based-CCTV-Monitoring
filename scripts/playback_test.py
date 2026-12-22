@@ -130,7 +130,7 @@ def main():
         # 9. History replay: pause / resume / skip
         page.get_by_role("button", name="History").first.click()
         page.wait_for_selector("text=Processed sessions")
-        row = page.locator("tr", has_text="Contact centre").filter(has_text="completed").first
+        row = page.locator("tr", has_text="Bank branch").filter(has_text="completed").first
         row.locator("button", has_text="Replay").click()
         st, _ = wait_for(page, {"Replay"})
         check("history replay plays", st == "Replay")
@@ -148,12 +148,12 @@ def main():
         page.click("button[title='Forward 5 seconds']")
         time.sleep(2)
         _, rf = badge(page)
-        check("replay forward 5 s", rf is not None and rf >= rp3 + 15, f"{rp3}% -> {rf}%")
+        check("replay forward 5 s", rf is not None and rf >= rp3 + 10, f"{rp3}% -> {rf}%")
         page.screenshot(path=str(OUT / "3_replay.png"))
         page.click("button[title='Back 5 seconds']")
         time.sleep(2)
         _, rb = badge(page)
-        check("replay back 5 s", rb is not None and rb <= rf - 10, f"{rf}% -> {rb}%")
+        check("replay back 5 s", rb is not None and rb <= rf - 5, f"{rf}% -> {rb}%")
 
         check("no page errors", not errors, "; ".join(errors))
         br.close()

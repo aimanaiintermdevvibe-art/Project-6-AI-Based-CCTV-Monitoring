@@ -22,7 +22,6 @@ import {
 /* sessions shown first when the wall is opened (by sample name) */
 const PREFERRED = [
   "Bank branch",
-  "Contact centre",
   "Manager's office",
   "Karachi road",
   "Office · employees leave",

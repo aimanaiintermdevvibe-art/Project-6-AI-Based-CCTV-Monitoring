@@ -1,6 +1,5 @@
 export const DEMO_VIDEOS = [
   { id: "s_901da9171c", name: "Bank branch · customer service desks", sample: true, module: "employee", fps: 25, frames: 855, width: 1280, height: 720, duration: 34.2, thumb: "/samples/s_901da9171c.jpg", annotated: "/samples/s_901da9171c_ai.jpg" },
-  { id: "s_b67122794e", name: "Contact centre · 6 workstations", sample: true, module: "employee", fps: 25, frames: 497, width: 1280, height: 720, duration: 19.9, thumb: "/samples/s_b67122794e.jpg", annotated: "/samples/s_b67122794e_ai.jpg" },
   { id: "s_9479bc8bf2", name: "Manager's office · steps away and returns", sample: true, module: "employee", fps: 25, frames: 871, width: 1280, height: 720, duration: 34.8, thumb: "/samples/s_9479bc8bf2.jpg", annotated: "/samples/s_9479bc8bf2_ai.jpg" },
   { id: "s_899a400359", name: "Office · employee idle at desk", sample: true, module: "employee", fps: 25, frames: 1619, width: 1366, height: 720, duration: 64.8, thumb: "/samples/s_899a400359.jpg", annotated: "/samples/s_899a400359_ai.jpg" },
   { id: "s_6b162e7412", name: "Work floor · restricted area alerts", sample: true, module: "employee", fps: 59.94, frames: 4548, width: 1920, height: 1080, duration: 75.9, thumb: "/samples/s_6b162e7412.jpg", annotated: "/samples/s_6b162e7412_ai.jpg" },
@@ -80,7 +79,7 @@ export const DEMO_VIEW = {
 
 export const DEMO_OVERVIEW = [
   { id: "demo_1", videoId: "s_901da9171c", name: "Office, two desks", frame: "/samples/s_901da9171c.jpg", annotated: "/samples/s_901da9171c_ai.jpg", count: 2, countLabel: "people", badge: "team recording" },
-  { id: "demo_2", videoId: "s_b67122794e", name: "Employee cabin 1", frame: "/samples/s_b67122794e.jpg", annotated: "/samples/s_b67122794e_ai.jpg", count: 6, countLabel: "people", badge: "team recording" },
+  { id: "demo_2", videoId: "s_5e8cbeddea", name: "Employee cabin 1", frame: "/samples/s_5e8cbeddea.jpg", annotated: "/samples/s_5e8cbeddea_ai.jpg", count: 1, countLabel: "people", badge: "team recording" },
   { id: "demo_3", videoId: "s_9479bc8bf2", name: "Employee cabin 2", frame: "/samples/s_9479bc8bf2.jpg", annotated: "/samples/s_9479bc8bf2_ai.jpg", count: 1, countLabel: "people", badge: "team recording" },
   { id: "demo_4", videoId: "s_6b162e7412", name: "Office desks", frame: "/samples/s_6b162e7412.jpg", annotated: "/samples/s_6b162e7412_ai.jpg", count: 2, countLabel: "people", badge: "public video" },
 ];

@@ -33,18 +33,6 @@ SAMPLES = [
         ]},
     },
     {
-        "file": "emp_contact_centre.mp4", "name": "Contact centre · 6 workstations", "module": "employee", "order": 2,
-        "credit": "Pexels video 5452720 by Tima Miroshnichenko (Pexels License)",
-        "zones": {"workstations": [
-            {"id": "d1", "name": "Desk 1", "employee_id": "e11", "points": rect(0.415, 0.246, 0.537, 0.448)},
-            {"id": "d2", "name": "Desk 2", "employee_id": "e12", "points": rect(0.605, 0.266, 0.759, 0.600)},
-            {"id": "d3", "name": "Desk 3", "employee_id": "e13", "points": rect(0.823, 0.310, 0.964, 0.536)},
-            {"id": "d4", "name": "Desk 4", "employee_id": "e16", "points": rect(0.045, 0.521, 0.220, 0.756)},
-            {"id": "d5", "name": "Desk 5", "employee_id": "e14", "points": rect(0.364, 0.451, 0.587, 0.808)},
-            {"id": "d6", "name": "Desk 6", "employee_id": "e15", "points": rect(0.639, 0.620, 0.937, 1.000)},
-        ]},
-    },
-    {
         "file": "emp_office_leave.mp4", "name": "Office · employees leave their desks", "module": "employee", "order": 4,
         "credit": "Pexels video 8371851 by cottonbro studio (Pexels License)",
         "zones": {"workstations": [

@@ -42,7 +42,6 @@ A. Employee Activity Monitoring
      labels, workstation presence, activity charts, timeline and alerts.
      Suggested sessions:
        Bank branch - customer service desks   (staff at their desks)
-       Contact centre - 6 workstations        (many employees at once)
        Office - employees leave their desks   (standing up, walking away)
        Manager's office - steps away/returns  (break and return)
        Office - employee idle at desk         (idle alert)
