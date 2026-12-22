@@ -135,8 +135,8 @@ class FileSource:
                 time.sleep(0.3)  # transient (e.g. low memory): retry
         return None
 
-    def seek(self, fraction: float):
-        """Seek to a position given as a fraction 0..1 of total frames."""
+    def seek(self, fraction: float) -> int | None:
+        """Jump to a position given as a fraction 0..1 of the video; returns the frame index."""
         total = 0
         if self.backend == "pyav":
             total = self._stream.frames or 0
@@ -145,20 +145,23 @@ class FileSource:
         elif self.backend == "opencv":
             total = int(self._cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         if total <= 0:
-            return
+            return None
+        # land on an analysed frame so the frame step stays aligned
         target = max(0, min(total - 1, int(fraction * total)))
+        target -= target % self.step
         if self.backend == "pyav":
             try:
                 self._container.close()
             except Exception:
                 pass
             try:
-                self._open_cv()
+                self._open_cv()      # OpenCV seeks by frame number exactly
                 self.backend = "opencv"
             except Exception:
-                return
+                return None
         self._cap.set(cv2.CAP_PROP_POS_FRAMES, target)
         self._idx = target - 1
+        return target
 
     def close(self):
         try:

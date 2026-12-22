@@ -75,7 +75,7 @@ export function useSession(sessionId, imgRef, { onFrame } = {}) {
       ws.onclose = () => {
         setConnected(false);
         const s = bufRef.current.session;
-        if (!closed && s && ["running", "loading", "starting", "replay"].includes(s.status)) {
+        if (!closed && s && ["running", "loading", "starting", "replay", "paused"].includes(s.status)) {
           retry = setTimeout(connect, 1500);
         }
       };

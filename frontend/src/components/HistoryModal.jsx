@@ -77,7 +77,7 @@ export default function HistoryModal({ onClose, onReplay, notify, activeId }) {
                   <div className="inline-flex gap-1.5">
                     <button
                       className="btn btn-sm"
-                      disabled={!r.has_replay || ["running", "loading", "starting"].includes(r.status)}
+                      disabled={!r.has_replay || ["running", "loading", "starting", "paused"].includes(r.status)}
                       onClick={() => {
                         onReplay(r.id);
                         onClose();

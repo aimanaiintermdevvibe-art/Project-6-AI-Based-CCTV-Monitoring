@@ -256,7 +256,8 @@ class Session:
         self._event_seq = 0
         self._seek_to: float | None = None
         self._seek_lock = threading.Lock()
-        self._file_source = None
+        self._paused = False
+        self._wake = threading.Event()      # set on pause / resume / seek / stop
         self._reset_store()
 
     # ----------------------------------------------------------------- clients
@@ -309,7 +310,7 @@ class Session:
         self.input_event.clear()
         return d
 
-    def _publish(self, msg: dict, jpg: bytes | None):
+    def _apply_to_store(self, msg: dict):
         st = self.store
         if msg.get("events"):
             st["events"].extend(msg["events"])
@@ -322,7 +323,14 @@ class Session:
             if k in msg:
                 st[k] = msg[k]
         st["t"], st["clock"], st["frame"] = msg.get("t", 0), msg.get("clock", ""), msg.get("frame", 0)
+
+    def _publish(self, msg: dict, jpg: bytes | None):
+        self._apply_to_store(msg)
         self._broadcast(dumps(msg), jpg)
+
+    def _send_snapshot(self):
+        """Clients replace everything they show (after a jump in the video)."""
+        self._broadcast(dumps({"type": "snapshot", "session": self.info(), **self.store}))
 
     # --------------------------------------------------------------- lifecycle
     def start(self):
@@ -333,19 +341,46 @@ class Session:
     def stop(self):
         self.stop_event.set()
         self.input_event.set()
+        self._wake.set()
 
     def seek(self, fraction: float):
+        if self.source_type == "webcam":
+            return
         with self._seek_lock:
             self._seek_to = max(0.0, min(1.0, fraction))
+        self._wake.set()
 
     def _take_seek(self) -> float | None:
         with self._seek_lock:
             v, self._seek_to = self._seek_to, None
         return v
 
+    def pause(self):
+        if self.source_type != "webcam":
+            self._paused = True
+            self._wake.set()
+
+    def resume(self):
+        self._paused = False
+        self._wake.set()
+
+    def _hold_while_paused(self, playing_status: str) -> float:
+        """Wait while paused (a seek still shows its frame); returns the seconds spent waiting."""
+        if not self._paused or self._seek_to is not None:
+            return 0.0
+        t0 = time.time()
+        if self.status != "paused":
+            self._set_status("paused")
+        while self._paused and self._seek_to is None and not self.stop_event.is_set():
+            self._wake.wait(0.25)
+            self._wake.clear()
+        if not self._paused and not self.stop_event.is_set():
+            self._set_status(playing_status)
+        return time.time() - t0
+
     @property
     def active(self) -> bool:
-        return self.status in ("starting", "loading", "running", "replay")
+        return self.status in ("starting", "loading", "running", "replay", "paused")
 
     # ---------------------------------------------------------------- analysis
     def _run_analysis(self):
@@ -380,17 +415,23 @@ class Session:
             frame_idx = -1
             self.last_input = time.time()   # model loading may take a while on the first start
 
-            self._file_source = cap if self.source_type == "file" else None
-
             while not self.stop_event.is_set():
-                # ---------------- handle seek
+                # ---------------- pause / jump to another position (uploaded videos)
                 if self.source_type == "file":
+                    wall_start += self._hold_while_paused("running")
+                    if self.stop_event.is_set():
+                        break
                     seek_frac = self._take_seek()
-                    if seek_frac is not None and cap is not None:
-                        cap.seek(seek_frac)
-                        self.progress = seek_frac
-                        wall_start = time.time() - seek_frac * (total / (self.video.get("fps") or 25.0))
-                        t_first = None
+                    if seek_frac is not None:
+                        target = cap.seek(seek_frac)
+                        if target is not None:
+                            if t_first is None:
+                                t_first = 0.0
+                            t_target = max(0.0, target / src_fps - t_first)
+                            wall_start = time.time() - t_target
+                            if total:
+                                self.progress = min(1.0, target / total)
+                            self._restart_run(run, db)
 
                 # ---------------- acquire a frame
                 if self.source_type == "file":
@@ -448,7 +489,7 @@ class Session:
                 self.fps = min(eff_fps if self.source_type == "file" and s.get("realtime", True) else 99.0,
                                1.0 / max(1e-3, proc_time_ema))
 
-            if self.source_type == "file" and run.n_out == 0 and not self.stop_event.is_set():
+            if self.source_type == "file" and run.n_out == 0 and not run.had_frames and not self.stop_event.is_set():
                 raise RuntimeError("No frames could be read from this video (unsupported codec or damaged file).")
 
             # ---------------- finished
@@ -502,12 +543,32 @@ class Session:
         return SimpleNamespace(
             sv=sv,
             tracker=_make_tracker(eff_fps, conf_thr), conf_thr=conf_thr,
-            view_sig=None, id_base=0, max_id=0,
+            view_sig=None, id_base=0, max_id=0, had_frames=False,
             low_thr=max(0.15, conf_thr - 0.15),   # weaker detections only help keep existing tracks
             eff_fps=eff_fps, zones_cfg=zones_cfg, gate_default=gate_default, title=title,
             ana=None, pz=None, writer=None, states=None, n_out=0,
             last_series=0, last_records_v=-1, last_timeline=-10.0, saved_snap={},
         )
+
+    def _restart_run(self, run, db) -> None:
+        """After a jump in the video the analysis starts afresh from the new position
+        (tracking, statistics, result video and dashboard)."""
+        run.had_frames = run.had_frames or run.n_out > 0
+        if run.writer is not None:
+            run.writer.release()
+            run.writer = None
+        if run.states is not None:
+            run.states.close()
+            run.states = None
+        run.ana = None                       # recreated with the next frame
+        run.tracker = _make_tracker(run.eff_fps, run.conf_thr)
+        run.id_base = run.max_id
+        run.view_sig = None
+        run.n_out, run.last_series, run.last_records_v, run.last_timeline = 0, 0, -1, -10.0
+        run.saved_snap = {}
+        db.clear_results(self.id)
+        self._reset_store()
+        self._send_snapshot()
 
     def _process_frame(self, run, frame: np.ndarray, t: float, db) -> None:
         """Detect, track, analyse, draw, publish and record one frame."""
@@ -668,28 +729,42 @@ class Session:
             cap = cv2.VideoCapture(str(video_path))
             total = len(lines)
             self._set_status("replay")
+            line_t = lambda j: float(json.loads(lines[j]).get("t", 0.0))  # noqa: E731
+            t0 = line_t(0) if total else 0.0
             start = time.time()
-            t0 = None
-            for i, line in enumerate(lines):
+            i = 0
+            while i < total and not self.stop_event.is_set():
+                start += self._hold_while_paused("replay")
                 if self.stop_event.is_set():
                     break
+                seek = self._take_seek()
+                if seek is not None:
+                    # jump: show the dashboard as it was at that moment, then continue from there
+                    i = min(total - 1, int(seek * total))
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+                    self._reset_store()
+                    for line in lines[:i]:
+                        self._apply_to_store(json.loads(line))
+                    self.progress = i / total
+                    self._send_snapshot()
+                    start = time.time() - (line_t(i) - t0)
+                self._wake.clear()
                 ok, frame = cap.read()
                 if not ok:
                     break
-                msg = json.loads(line)
+                msg = json.loads(lines[i])
                 t = float(msg.get("t", 0.0))
-                if t0 is None:
-                    t0 = t
                 if self.width is None:
                     self.height, self.width = frame.shape[:2]
                 delay = start + (t - t0) - time.time()
-                while delay > 0 and not self.stop_event.is_set():
+                while delay > 0 and not self.stop_event.is_set() and not self._wake.is_set():
                     time.sleep(min(delay, 0.05))
                     delay = start + (t - t0) - time.time()
                 self.progress = (i + 1) / total
                 msg["progress"] = round(self.progress, 4)
                 ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
                 self._publish(msg, buf.tobytes() if ok else None)
+                i += 1
             self._set_status("stopped" if self.stop_event.is_set() else "completed")
         except Exception as exc:  # pragma: no cover
             log.error("replay %s failed: %s", self.id, exc)
@@ -741,7 +816,7 @@ class SessionManager:
             sess.start()
             return sess
 
-    def replay(self, sid: str) -> Session:
+    def replay(self, sid: str, start: float | None = None) -> Session:
         with self._lock:
             row = get_db().get_session(sid)
             if not row or not row.get("has_replay"):
@@ -753,6 +828,8 @@ class SessionManager:
             sess = Session(rid, row["module"], "replay", video or {"id": None, "name": row.get("video_name")},
                            {}, "", replay_of=sid)
             sess.base_time = row.get("base_time") or row["created_at"]
+            if start:
+                sess.seek(start)            # play from that position
             self.sessions[rid] = sess
             sess.start()
             return sess

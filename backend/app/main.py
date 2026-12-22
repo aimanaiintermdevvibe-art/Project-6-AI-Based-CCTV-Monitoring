@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import json
 import logging
 import re
 import shutil
@@ -206,9 +207,9 @@ def stop_session(sid: str):
 
 
 @app.post("/api/sessions/{sid}/replay")
-def replay_session(sid: str):
+def replay_session(sid: str, start: float | None = None):
     try:
-        return manager.replay(sid).info()
+        return manager.replay(sid, start).info()
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 
@@ -386,13 +387,17 @@ async def ws_session(websocket: WebSocket, sid: str):
                 return
             text = msg.get("text")
             if text:
-                import json as _json
                 try:
-                    cmd = _json.loads(text)
-                    if cmd.get("type") == "seek" and isinstance(cmd.get("fraction"), (int, float)):
-                        sess.seek(float(cmd["fraction"]))
-                except Exception:
-                    pass
+                    cmd = json.loads(text)
+                except ValueError:
+                    cmd = {}
+                kind = cmd.get("type") if isinstance(cmd, dict) else None
+                if kind == "seek" and isinstance(cmd.get("fraction"), (int, float)):
+                    sess.seek(float(cmd["fraction"]))
+                elif kind == "pause":
+                    sess.pause()
+                elif kind == "resume":
+                    sess.resume()
             data = msg.get("bytes")
             if data:
                 sess.push_input(data)

@@ -29,7 +29,8 @@ import {
   IconZones,
 } from "./components/Icons.jsx";
 
-const ACTIVE = ["starting", "loading", "running", "replay"];
+const PLAYING = ["starting", "loading", "running", "replay"];
+const ACTIVE = [...PLAYING, "paused"];   // session still open (a paused video resumes where it stopped)
 
 function load(key, fallback) {
   try {
@@ -108,15 +109,7 @@ export default function App() {
   const [demo, setDemo] = useState(false);
   const [demoSession, setDemoSession] = useState(null);
   const demoTimerRef = useRef(null);
-
-  const pendingAutoStart = useRef(false);
-
-  const onOverviewSelect = useCallback((tileId) => {
-    const empTile = DEMO_OVERVIEW.find((t) => t.id === tileId);
-    if (empTile) { setSelected((s) => ({ ...s, employee: empTile.videoId })); pendingAutoStart.current = true; return; }
-    const parkTile = DEMO_PARKING_OVERVIEW.find((t) => t.id === tileId);
-    if (parkTile) { setSelected((s) => ({ ...s, parking: parkTile.videoId })); pendingAutoStart.current = true; }
-  }, []);
+  const demoPosRef = useRef(0);
 
   // ---------------------------------------------------------------- loading
   const refreshVideos = useCallback(async () => {
@@ -180,27 +173,29 @@ export default function App() {
     );
   }, [moduleVideos, selected, module]);
 
-  const startDemoSim = useCallback(() => {
+  // demo mode (no server): a simulated playback that can be paused and moved like the real one
+  const startDemoSim = useCallback((from = 0) => {
     if (demoTimerRef.current) clearInterval(demoTimerRef.current);
-    const steps = 60;
-    let step = 0;
-    setDemoSession({ id: "demo", status: "running", source_type: "file", module, progress: 0, fps: video?.fps || 25 });
+    demoPosRef.current = from >= 1 ? 0 : from;
+    setDemoSession({ id: "demo", status: "running", source_type: "file", module, progress: demoPosRef.current,
+                     fps: video?.fps || 25 });
     demoTimerRef.current = setInterval(() => {
-      step++;
-      if (step >= steps) {
+      demoPosRef.current = Math.min(1, demoPosRef.current + 1 / 60);
+      if (demoPosRef.current >= 1) {
         clearInterval(demoTimerRef.current);
         demoTimerRef.current = null;
         setDemoSession((s) => ({ ...s, status: "completed", progress: 1 }));
       } else {
-        setDemoSession((s) => ({ ...s, progress: step / steps }));
+        setDemoSession((s) => ({ ...s, progress: demoPosRef.current }));
       }
     }, 50);
   }, [module, video]);
 
-  const stopDemoSim = useCallback(() => {
+  const pauseDemoSim = useCallback((status = "paused") => {
     if (demoTimerRef.current) { clearInterval(demoTimerRef.current); demoTimerRef.current = null; }
-    setDemoSession((s) => s ? { ...s, status: "stopped" } : null);
+    setDemoSession((s) => s ? { ...s, status } : null);
   }, []);
+  const stopDemoSim = useCallback(() => pauseDemoSim("stopped"), [pauseDemoSim]);
 
   // keep the webcam streaming while a webcam session is running
   useEffect(() => {
@@ -234,27 +229,64 @@ export default function App() {
   }, [session?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- actions
-  const start = async () => {
-    if (demo) { startDemoSim(); return; }
+  // videoId: analyse this video now (also when it is already the selected one)
+  const start = async (videoId) => {
+    if (demo) { startDemoSim(0); return; }
+    const src = videoId ? "file" : source;
+    const vid = videoId || video?.id;
     setBusy(true);
     setHasFrame(false);
     try {
-      if (source === "webcam") await camRef.current.start();
-      if (source === "file" && !video)
+      if (src === "webcam") await camRef.current.start();
+      if (src === "file" && !vid)
         throw new Error("Please upload or choose a video first.");
       const info = await api.startSession({
         module,
-        source,
-        video_id: source === "file" ? video.id : null,
+        source: src,
+        video_id: src === "file" ? vid : null,
         settings: { ...settings },
       });
       setSessionId(info.id);
     } catch (e) {
       notify(e.message, "error");
-      if (source === "webcam") camRef.current.stop();
+      if (src === "webcam") camRef.current.stop();
     } finally {
       setBusy(false);
     }
+  };
+
+  // choosing a video (list or overview tile) always plays it straight away
+  const playVideo = (videoId) => {
+    if (!videoId) return;
+    if (demo && demoSession && ACTIVE.includes(demoSession.status)) stopDemoSim();
+    setSelected((s) => ({ ...s, [module]: videoId }));
+    setSource("file");
+    setSessionId(null);
+    setHasFrame(false);
+    setFlagsMode(false);
+    setDetailMode(true);
+    start(videoId);
+  };
+
+  const onOverviewSelect = (tileId) => {
+    const tile = [...DEMO_OVERVIEW, ...DEMO_PARKING_OVERVIEW].find((t) => t.id === tileId);
+    if (tile) playVideo(tile.videoId);
+  };
+
+  // end the open session (before switching module / source, editing zones, uploading)
+  const stopActive = async () => {
+    if (demo) {
+      if (demoSession && ACTIVE.includes(demoSession.status)) { stopDemoSim(); return true; }
+      return false;
+    }
+    if (!session || !ACTIVE.includes(session.status)) return false;
+    try {
+      await api.stopSession(session.id);
+    } catch {
+      /* already finished */
+    }
+    if (session.source_type === "webcam") camRef.current.stop();
+    return true;
   };
 
   const stop = async () => {
@@ -268,10 +300,10 @@ export default function App() {
     if (session.source_type === "webcam") camRef.current.stop();
   };
 
-  const replay = async (id) => {
+  const replay = async (id, from) => {
     setBusy(true);
     try {
-      const info = await api.replay(id);
+      const info = await api.replay(id, from);
       setHasFrame(false);
       if (info.module !== module) setModule(info.module);
       if (info.video_id) {
@@ -295,6 +327,7 @@ export default function App() {
     setUpload(0);
     try {
       const meta = await uploadVideo(f, setUpload);
+      await stopActive();
       await refreshVideos();
       setSelected((s) => ({ ...s, [module]: meta.id }));
       setSource("file");
@@ -308,19 +341,11 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    if (!pendingAutoStart.current) return;
-    pendingAutoStart.current = false;
-    if (video && source === "file") {
-      if (demo) { startDemoSim(); }
-      else { start(); }
-    }
-  }, [video?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const deleteVideo = async () => {
     if (!video || video.sample) return;
     if (!window.confirm(`Delete the uploaded video "${video.name}"?`)) return;
     try {
+      if (await stopActive()) setSessionId(null);
       await api.deleteVideo(video.id);
       setSelected((s) => ({ ...s, [module]: null }));
       refreshVideos();
@@ -330,6 +355,11 @@ export default function App() {
   };
 
   const openZones = async () => {
+    // zones apply to the next analysis: the open one ends, play starts afresh
+    if (await stopActive()) {
+      setSessionId(null);
+      setHasFrame(false);
+    }
     if (source === "file") {
       if (!video) return notify("Choose a video first.", "error");
       setZoneImage(demo ? video.thumb : `${thumbUrl(video.id)}?t=${Date.now()}`);
@@ -342,11 +372,7 @@ export default function App() {
       await cam.start();
       await new Promise((r) => setTimeout(r, 400));
       setZoneImage(cam.snapshot());
-      if (
-        !wasActive &&
-        !(session && session.source_type === "webcam" && isActive)
-      )
-        cam.stop();
+      if (!wasActive) cam.stop();
       setModal("zones");
     } catch (e) {
       notify(e.message, "error");
@@ -355,17 +381,7 @@ export default function App() {
 
   const switchModule = async (m) => {
     if (m === module) return;
-    if (demo && demoSession && ACTIVE.includes(demoSession.status)) {
-      stopDemoSim();
-    } else if (isActive) {
-      if (session.source_type !== "replay")
-        return notify("Stop the current analysis first.", "error");
-      try {
-        await api.stopSession(session.id);
-      } catch {
-        /* already finished */
-      }
-    }
+    await stopActive();
     setModule(m);
     setSessionId(null);
     setDemoSession(null);
@@ -390,7 +406,6 @@ export default function App() {
   // ---------------------------------------------------------------- render
   const exportId = session ? session.replay_of || session.id : null;
   const effectiveSession = demo ? demoSession : session;
-  const effectiveIsActive = effectiveSession && ACTIVE.includes(effectiveSession.status);
   const sessionModule = effectiveSession?.module || module;
   const view = sessionId && session ? live : null;
   const modelsReady = health?.models?.state === "ready";
@@ -398,28 +413,41 @@ export default function App() {
     ? Object.values(health.models.errors || {})
     : [];
 
-  const handleSeek = useCallback((fraction) => {
+  const effectivePlaying = !!effectiveSession && PLAYING.includes(effectiveSession.status);
+
+  // jump in the video: an open session moves there; a finished one replays from there
+  const handleSeek = (fraction) => {
     const f = Math.max(0, Math.min(1, fraction));
     if (demo) {
-      setDemoSession((s) => s ? { ...s, progress: f } : s);
+      if (!demoSession) return;
+      demoPosRef.current = f;
+      if (demoSession.status === "running") startDemoSim(f);
+      else setDemoSession((s) => ({ ...s, progress: f, status: s.status === "completed" ? "paused" : s.status }));
       return;
     }
-    if (session && live.sendCommand) {
-      live.sendCommand({ type: "seek", fraction: f });
-    }
-  }, [demo, session, live.sendCommand]);
+    if (!session) return;
+    if (ACTIVE.includes(session.status)) live.sendCommand({ type: "seek", fraction: f });
+    else if (session.status === "completed" || session.status === "stopped") replay(session.replay_of || session.id, f);
+  };
 
-  const handlePlayPause = useCallback(() => {
-    if (effectiveIsActive) {
-      stop();
-    } else if (source === "webcam") {
-      start();
-    } else if (effectiveSession && !effectiveIsActive && effectiveSession.status !== "error") {
-      demo ? startDemoSim() : replay(session.replay_of || session.id);
-    } else {
-      start();
+  const handlePlayPause = () => {
+    const st = effectiveSession?.status;
+    if (source === "webcam") {           // live camera: start / stop
+      if (effectiveSession && ACTIVE.includes(st)) stop();
+      else start();
+      return;
     }
-  }, [effectiveIsActive, effectiveSession, demo, session, source]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (demo) {
+      if (st === "running") pauseDemoSim();
+      else startDemoSim(st === "paused" ? demoPosRef.current : 0);
+      return;
+    }
+    if (st === "running" || st === "replay") live.sendCommand({ type: "pause" });
+    else if (st === "paused") live.sendCommand({ type: "resume" });
+    else if (st === "starting" || st === "loading") return;
+    else if ((st === "completed" || st === "stopped") && session) replay(session.replay_of || session.id);
+    else start();
+  };
 
   const videoPanel = (
     <VideoPanel
@@ -435,7 +463,7 @@ export default function App() {
       demoFrame={demo && video ? video.annotated : null}
       onPlayPause={handlePlayPause}
       onSeek={handleSeek}
-      isPlaying={effectiveIsActive}
+      isPlaying={effectivePlaying}
     />
   );
 
@@ -527,8 +555,9 @@ export default function App() {
                 <button
                   key={k}
                   aria-pressed={source === k}
-                  disabled={isActive}
-                  onClick={() => {
+                  onClick={async () => {
+                    if (k === source) return;
+                    await stopActive();
                     setSource(k);
                     setSessionId(null);
                     setHasFrame(false);
@@ -543,14 +572,7 @@ export default function App() {
                 <select
                   className="input min-w-[260px] max-w-[360px]"
                   value={video ? video.id : ""}
-                  onChange={(e) => {
-                    if (demo && demoSession && ACTIVE.includes(demoSession.status)) stopDemoSim();
-                    setSelected((s) => ({ ...s, [module]: e.target.value }));
-                    setSessionId(null);
-                    setHasFrame(false);
-                    if (module !== "wall") setDetailMode(true);
-                    pendingAutoStart.current = true;
-                  }}
+                  onChange={(e) => playVideo(e.target.value)}
                 >
                   {!moduleVideos.length && <option value="">No videos yet</option>}
                   {moduleVideos.some((v) => v.sample) && (
@@ -580,7 +602,6 @@ export default function App() {
                   <button
                     className="btn"
                     onClick={deleteVideo}
-                    disabled={isActive}
                     title="Delete uploaded video"
                     aria-label="Delete uploaded video"
                   >
@@ -597,7 +618,7 @@ export default function App() {
                 <button
                   className="btn"
                   onClick={() => fileRef.current.click()}
-                  disabled={isActive || upload !== null}
+                  disabled={upload !== null}
                 >
                   {upload !== null ? (
                     <>
@@ -615,7 +636,6 @@ export default function App() {
             <button
               className="btn btn-ghost"
               onClick={openZones}
-              disabled={isActive}
             >
               <IconZones size={15} /> Zones
             </button>

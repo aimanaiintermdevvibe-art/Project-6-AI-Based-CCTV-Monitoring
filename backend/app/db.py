@@ -112,6 +112,13 @@ class Database:
             self._conn.execute("DELETE FROM sessions WHERE id=?", (sid,))
             self._conn.commit()
 
+    def clear_results(self, sid: str) -> None:
+        """Remove a session's events and vehicle records (its analysis restarts)."""
+        with self._lock:
+            self._conn.execute("DELETE FROM events WHERE session_id=?", (sid,))
+            self._conn.execute("DELETE FROM vehicles WHERE session_id=?", (sid,))
+            self._conn.commit()
+
     # -------------------------------------------------------------------- events
     def add_events(self, sid: str, events: Iterable[dict]) -> None:
         rows = [

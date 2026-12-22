@@ -33,7 +33,8 @@ export const api = {
   sessions: () => request("GET", "/api/sessions"),
   startSession: (body) => request("POST", "/api/sessions", body),
   stopSession: (id) => request("POST", `/api/sessions/${id}/stop`),
-  replay: (id) => request("POST", `/api/sessions/${id}/replay`),
+  replay: (id, start) =>
+    request("POST", `/api/sessions/${id}/replay${start ? `?start=${start.toFixed(4)}` : ""}`),
   wall: (id) => request("GET", `/api/sessions/${id}/wall`),
   deleteSession: (id) => request("DELETE", `/api/sessions/${id}`),
 };

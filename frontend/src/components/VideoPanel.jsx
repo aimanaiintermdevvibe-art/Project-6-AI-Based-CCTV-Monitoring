@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { thumbUrl } from "../api.js";
 import { IconCamera, IconFilm, IconSpinner } from "./Icons.jsx";
 
@@ -50,18 +51,29 @@ export default function VideoPanel({ imgRef, session, progress, fps, source, vid
   else if (status === "running" && session.source_type === "webcam") badge = ["live", "LIVE"];
   else if (status === "running") badge = ["processing", `Analysing ${Math.round((progress || 0) * 100)}%`];
   else if (status === "replay") badge = ["replay", `Replay ${Math.round((progress || 0) * 100)}%`];
+  else if (status === "paused") badge = ["stopped", `Paused ${Math.round((progress || 0) * 100)}%`];
   else if (status === "completed") badge = ["completed", "Completed"];
   else if (status === "stopped") badge = ["stopped", "Stopped"];
   else if (status === "error") badge = ["error", "Error"];
 
+  const [drag, setDrag] = useState(null);      // slider position while it is being dragged (0..1000)
   const showFrame = !demo && !!session && hasFrame;
   const showDemo = demo && demoFrame;
   const preparing = session && (status === "loading" || status === "starting");
   const idle = !showFrame && !showDemo;
-  const hasSession = !!session && ["running", "replay", "completed", "stopped"].includes(status);
   const duration = video?.duration || 0;
-  const elapsed = duration * (progress || 0);
+  const pos = drag !== null ? drag / 1000 : progress || 0;
+  const elapsed = duration * pos;
   const playing = isPlaying !== undefined ? isPlaying : (status === "running" || status === "replay");
+  const skip = (seconds) => {
+    if (!onSeek) return;
+    const step = duration > 0 ? seconds / duration : Math.sign(seconds) * 0.05;
+    onSeek(Math.max(0, Math.min(1, (progress || 0) + step)));
+  };
+  const commitDrag = () => {
+    if (drag !== null && onSeek) onSeek(drag / 1000);
+    setDrag(null);
+  };
 
   return (
     <section className="card overflow-hidden flex flex-col">
@@ -117,8 +129,8 @@ export default function VideoPanel({ imgRef, session, progress, fps, source, vid
           {source !== "webcam" && (
             <button
               className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-white/10 transition-colors"
-              onClick={() => onSeek && onSeek(Math.max(0, (progress || 0) - 0.05))}
-              title="Back 5%"
+              onClick={() => skip(-5)}
+              title="Back 5 seconds"
             >
               <SkipIcon direction="back" />
             </button>
@@ -136,8 +148,8 @@ export default function VideoPanel({ imgRef, session, progress, fps, source, vid
             <>
               <button
                 className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-white/10 transition-colors"
-                onClick={() => onSeek && onSeek(Math.min(1, (progress || 0) + 0.05))}
-                title="Forward 5%"
+                onClick={() => skip(5)}
+                title="Forward 5 seconds"
               >
                 <SkipIcon direction="forward" />
               </button>
@@ -146,8 +158,12 @@ export default function VideoPanel({ imgRef, session, progress, fps, source, vid
                 type="range"
                 min="0"
                 max="1000"
-                value={Math.round((progress || 0) * 1000)}
-                onChange={(e) => onSeek && onSeek(Number(e.target.value) / 1000)}
+                aria-label="Video position"
+                value={Math.round(pos * 1000)}
+                onChange={(e) => setDrag(Number(e.target.value))}
+                onPointerUp={commitDrag}
+                onKeyUp={commitDrag}
+                onBlur={() => drag !== null && commitDrag()}
                 className="flex-1 h-1.5 accent-[#c9a227] cursor-pointer"
                 style={{ accentColor: "#c9a227" }}
               />
