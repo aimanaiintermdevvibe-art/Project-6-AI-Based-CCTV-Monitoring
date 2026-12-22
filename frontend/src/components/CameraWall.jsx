@@ -24,7 +24,6 @@ const PREFERRED = [
   "Bank branch",
   "Manager's office",
   "Karachi road",
-  "Office · employees leave",
   "Office · employee idle",
   "Parking garage",
   "Work floor",

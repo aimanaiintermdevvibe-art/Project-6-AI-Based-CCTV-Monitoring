@@ -33,14 +33,6 @@ SAMPLES = [
         ]},
     },
     {
-        "file": "emp_office_leave.mp4", "name": "Office · employees leave their desks", "module": "employee", "order": 4,
-        "credit": "Pexels video 8371851 by cottonbro studio (Pexels License)",
-        "zones": {"workstations": [
-            {"id": "d1", "name": "Desk 1", "employee_id": "e9", "points": rect(0.17, 0.25, 0.42, 0.78)},
-            {"id": "d2", "name": "Desk 2", "employee_id": "e10", "points": rect(0.50, 0.28, 0.72, 0.85)},
-        ]},
-    },
-    {
         "file": "emp_manager_office.mp4", "name": "Manager's office · steps away and returns", "module": "employee", "order": 5,
         "credit": "Pexels video 6698957 by Tima Miroshnichenko (Pexels License)",
         "zones": {"workstations": [

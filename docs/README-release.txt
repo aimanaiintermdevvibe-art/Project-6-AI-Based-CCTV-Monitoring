@@ -42,9 +42,10 @@ A. Employee Activity Monitoring
      labels, workstation presence, activity charts, timeline and alerts.
      Suggested sessions:
        Bank branch - customer service desks   (staff at their desks)
-       Office - employees leave their desks   (standing up, walking away)
-       Manager's office - steps away/returns  (break and return)
+       Manager's office - steps away/returns  (standing up, walking, return)
        Office - employee idle at desk         (idle alert)
+       Phone call at desk                     (phone use, standing up)
+       Work floor - restricted area alerts    (walking, restricted zone)
    - Employee profile: click a name in the "Employees" list (or in
      "Employee time"). Shows working, idle and away time, utilisation,
      breaks, work pattern and activity charts, timeline and activity log.

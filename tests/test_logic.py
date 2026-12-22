@@ -216,6 +216,24 @@ def test_standing_among_seated_in_same_row():
     assert ana.tracks[3].posture == "standing"
 
 
+def test_slow_walk_counts_when_feet_step():
+    """A slow walk (below the walking speed) is walking when the feet alternate, standing when they do not."""
+    import math
+
+    for stepping, expected in ((True, "walking"), (False, "standing")):
+        ana = _desk_analyzer()
+        for i in range(30):
+            t = i * 0.1
+            x = 700 + 40 * t                     # 0.1 body heights per second
+            k = _kpts_standing(x, 200, 400)
+            if stepping:
+                s = 0.08 * 400 * math.sin(2 * math.pi * 1.5 * t)
+                k[15, 0] -= s
+                k[16, 0] += s
+            ana.update(t, np.array([[x - 60, 200, x + 60, 600]], np.float32), np.array([1]), k[None])
+        assert ana.tracks[1].posture == expected, f"stepping={stepping}"
+
+
 def test_identity_survives_tracker_id_swap():
     """A colleague stands behind a seated employee; the tracker swaps their IDs."""
     s = merged_settings({"present_after": 1})

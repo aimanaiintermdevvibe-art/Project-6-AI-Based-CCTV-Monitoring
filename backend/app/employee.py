@@ -116,6 +116,8 @@ RISE_NOW = 0.3         # ... using the last this-many seconds
 SPEED_SPAN = (0.8, 1.3)  # walking speed: movement since this long ago
 PEER_RISE = 0.75       # head this many shoulder widths above a seated person in the same row -> standing
 PEER_ROW = 0.7         # same row: box bottoms (desk / partition edge) within this many shoulder widths
+GAIT_RANGE = 0.06      # stepping: the distance between the feet changes this much (body heights) within 1 s
+GAIT_SPEED = 0.35      # ... then a slow walk counts from this share of the walking speed
 WALK_START = 0.15      # fast enough for this long -> walking
 WALK_STOP = 0.15       # slow enough for this long -> no longer walking
 # (tuned on the labelled demo frames: shorter measuring windows than RISE_GAP / SPEED_SPAN cost accuracy)
@@ -321,6 +323,15 @@ class EmployeeAnalyzer:
             s = max(s, 2.0 * h)          # head to desk is about half the standing height
         return s
 
+    @staticmethod
+    def _stepping(tr: PersonTrack, t: float):
+        """True when the feet visibly alternate (a stride), False when visible and still,
+        None when the feet are not seen well enough to tell."""
+        gaps = [g[9] for g in tr.geo if t - g[0] <= 1.0 and g[9] is not None]
+        if len(gaps) < 3 or tr.scale <= 0:
+            return None
+        return (max(gaps) - min(gaps)) / tr.scale >= GAIT_RANGE
+
     def _speed(self, tr: PersonTrack, t: float) -> float:
         """Movement over the ground in body heights per second (about the last second).
 
@@ -450,8 +461,10 @@ class EmployeeAnalyzer:
                 tr.scale = max(s_now, tr.scale)
             else:
                 tr.scale = max(s_now, tr.scale * math.exp(-0.25 * dt))
+            feet_gap = (float(np.hypot(k[L_ANK, 0] - k[R_ANK, 0], k[L_ANK, 1] - k[R_ANK, 1]))
+                        if k is not None and min(k[L_ANK, 2], k[R_ANK, 2]) >= KP_LEG else None)
             tr.geo.append((t, float(box[1]), h, float(center[0]), float(box[3]), bool(feet), float(center[1]),
-                           float(np.mean(hips)) if hips else None, s_now))
+                           float(np.mean(hips)) if hips else None, s_now, feet_gap))
 
             # which workstation is this person at?
             bx, by = (box[0] + box[2]) / 2, box[3]
@@ -487,9 +500,13 @@ class EmployeeAnalyzer:
                     and len(other) >= 0.6 * len(recent) and not striding):
                 tr.body, tr.body_since = other[-1][1], t
 
-            # walking: sustained movement over the ground (a rolling chair is slower)
+            # walking: sustained movement over the ground (a rolling chair is slower). A slow walk
+            # of someone standing also counts when the feet visibly step.
+            stepping = self._stepping(tr, t)
+            moving = tr.speed > thr or (stepping is True and tr.body == "standing" and tr.speed > GAIT_SPEED * thr)
+            still = tr.speed < 0.6 * thr and stepping is not True
             if tr.posture != "walking":
-                if tr.speed > thr and (ev != "sitting" or tr.speed > 1.5 * thr):
+                if moving and (ev != "sitting" or tr.speed > 1.5 * thr):
                     tr.move_since = t if tr.move_since is None else tr.move_since
                     if t - tr.move_since >= WALK_START:
                         tr.posture, tr.posture_since = "walking", t
@@ -500,7 +517,7 @@ class EmployeeAnalyzer:
             elif tr.body == "sitting":
                 tr.posture, tr.posture_since = "sitting", t      # sat down at the end of the walk
                 tr.move_since = tr.stop_since = None
-            elif tr.speed < 0.6 * thr:
+            elif still:
                 tr.stop_since = t if tr.stop_since is None else tr.stop_since
                 if t - tr.stop_since >= WALK_STOP:
                     tr.posture, tr.posture_since = tr.body, t
