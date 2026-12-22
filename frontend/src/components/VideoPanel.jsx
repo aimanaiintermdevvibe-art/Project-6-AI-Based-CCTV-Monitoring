@@ -11,7 +11,39 @@ const BADGE = {
   loading: "bg-[#fff4d6] text-[#8a6100]",
 };
 
-export default function VideoPanel({ imgRef, session, progress, fps, source, video, hasFrame, title, demo, demoFrame }) {
+function fmtTime(sec) {
+  if (sec == null || isNaN(sec)) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function PlayPauseIcon({ playing, size = 16 }) {
+  if (playing) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor">
+        <rect x="3" y="2" width="4" height="12" rx="1" />
+        <rect x="9" y="2" width="4" height="12" rx="1" />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor">
+      <path d="M4 2.5v11l9-5.5z" />
+    </svg>
+  );
+}
+
+function SkipIcon({ direction, size = 14 }) {
+  const flip = direction === "back" ? "scale(-1,1)" : "";
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" style={{ transform: flip }}>
+      <path d="M2 3v10l6-5zm6 0v10l6-5z" />
+    </svg>
+  );
+}
+
+export default function VideoPanel({ imgRef, session, progress, fps, source, video, hasFrame, title, demo, demoFrame, onPlayPause, onSeek, isPlaying }) {
   const status = session?.status;
   let badge = null;
   if (status === "loading" || status === "starting") badge = ["loading", "Preparing"];
@@ -24,9 +56,12 @@ export default function VideoPanel({ imgRef, session, progress, fps, source, vid
 
   const showFrame = !demo && !!session && hasFrame;
   const showDemo = demo && demoFrame;
-  const showProgress = session && session.source_type !== "webcam" && ["running", "replay", "completed", "stopped"].includes(status);
   const preparing = session && (status === "loading" || status === "starting");
   const idle = !showFrame && !showDemo;
+  const hasSession = !!session && ["running", "replay", "completed", "stopped"].includes(status);
+  const duration = video?.duration || 0;
+  const elapsed = duration * (progress || 0);
+  const playing = isPlaying !== undefined ? isPlaying : (status === "running" || status === "replay");
 
   return (
     <section className="card overflow-hidden flex flex-col">
@@ -61,7 +96,7 @@ export default function VideoPanel({ imgRef, session, progress, fps, source, vid
                 <div className="relative text-center px-6 text-white">
                   <IconFilm size={30} className="mx-auto opacity-80" />
                   <div className="mt-2 text-[15px] font-semibold">{video.name}</div>
-                  <div className="text-[12.5px] opacity-75 mt-1">{preparing ? "Preparing analysis…" : "Press Start"}</div>
+                  <div className="text-[12.5px] opacity-75 mt-1">{preparing ? "Preparing analysis…" : "Press play to start the analysis"}</div>
                 </div>
               </>
             ) : (
@@ -69,19 +104,56 @@ export default function VideoPanel({ imgRef, session, progress, fps, source, vid
                 <IconCamera size={30} className="mx-auto opacity-70" />
                 <div className="mt-2 text-[15px] font-semibold">{source === "webcam" ? "Live webcam" : "No video selected"}</div>
                 <div className="text-[12.5px] opacity-70 mt-1">
-                  {source === "webcam" ? (preparing ? "Starting camera…" : "Press Start") : "Upload or choose a video"}
+                  {source === "webcam" ? (preparing ? "Starting camera…" : "Press play to start the camera") : "Upload or choose a video"}
                 </div>
               </div>
             )}
           </div>
         )}
       </div>
-      {showProgress && (
-        <div className="h-1 bg-line-soft">
-          <div
-            className="h-full transition-[width] duration-300"
-            style={{ width: `${Math.round((progress || 0) * 100)}%`, background: status === "replay" ? "#6250d6" : "#1e4f8f" }}
-          />
+      {/* video controls bar */}
+      {(demo || video || source === "webcam") && (
+        <div className="flex items-center gap-3 px-3 py-2 bg-[#0d1b2e] text-white">
+          {source !== "webcam" && (
+            <button
+              className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-white/10 transition-colors"
+              onClick={() => onSeek && onSeek(Math.max(0, (progress || 0) - 0.05))}
+              title="Back 5%"
+            >
+              <SkipIcon direction="back" />
+            </button>
+          )}
+          <button
+            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition-colors"
+            onClick={onPlayPause}
+            title={playing ? (source === "webcam" ? "Stop" : "Pause") : "Play"}
+          >
+            <PlayPauseIcon playing={playing} />
+          </button>
+          {source === "webcam" ? (
+            <span className="text-[12px] opacity-80">{playing ? "Live camera analysis" : "Press play to start the webcam"}</span>
+          ) : (
+            <>
+              <button
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded hover:bg-white/10 transition-colors"
+                onClick={() => onSeek && onSeek(Math.min(1, (progress || 0) + 0.05))}
+                title="Forward 5%"
+              >
+                <SkipIcon direction="forward" />
+              </button>
+              <span className="text-[12px] num w-10 text-right shrink-0">{fmtTime(elapsed)}</span>
+              <input
+                type="range"
+                min="0"
+                max="1000"
+                value={Math.round((progress || 0) * 1000)}
+                onChange={(e) => onSeek && onSeek(Number(e.target.value) / 1000)}
+                className="flex-1 h-1.5 accent-[#c9a227] cursor-pointer"
+                style={{ accentColor: "#c9a227" }}
+              />
+              <span className="text-[12px] num w-10 shrink-0">{fmtTime(duration)}</span>
+            </>
+          )}
         </div>
       )}
       {status === "error" && (

@@ -135,6 +135,31 @@ class FileSource:
                 time.sleep(0.3)  # transient (e.g. low memory): retry
         return None
 
+    def seek(self, fraction: float):
+        """Seek to a position given as a fraction 0..1 of total frames."""
+        total = 0
+        if self.backend == "pyav":
+            total = self._stream.frames or 0
+            if not total:
+                total = int((self._stream.duration or 0) * self._stream.time_base * self.fps)
+        elif self.backend == "opencv":
+            total = int(self._cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if total <= 0:
+            return
+        target = max(0, min(total - 1, int(fraction * total)))
+        if self.backend == "pyav":
+            try:
+                self._container.close()
+            except Exception:
+                pass
+            try:
+                self._open_cv()
+                self.backend = "opencv"
+            except Exception:
+                return
+        self._cap.set(cv2.CAP_PROP_POS_FRAMES, target)
+        self._idx = target - 1
+
     def close(self):
         try:
             if self.backend == "pyav":

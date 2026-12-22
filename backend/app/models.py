@@ -1,9 +1,10 @@
-"""Model hub: loads AI models once, picks the fastest setup for this PC, thread safe.
+"""Model hub: loads AI models once, picks the best setup for this PC, thread safe.
 
 On the first start the hub measures each detector with OpenVINO and ONNX
-Runtime at 640 px and 480 px input size and keeps the best combination
-(640 px when the computer is fast enough, otherwise 480 px). The decision
-is cached in data/runtime_profile.json so later starts are instant.
+Runtime at 640 px and 480 px input size and keeps the most accurate model
+the computer can run in real time: the larger "_s" model when it is fast
+enough, else 640 px, else 480 px. The decision is cached in
+data/runtime_profile.json so later starts are instant.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from .inference import YoloModel
 log = logging.getLogger("cctv.models")
 PROFILE = config.DATA_DIR / "runtime_profile.json"
 FAST_ENOUGH_MS = 140.0   # use 640 px input when one inference is at most this slow
+LARGE_MODEL_MS = 85.0    # use the larger, more accurate "_s" model when it is at most this slow
 
 
 class _Locked:
@@ -70,47 +72,54 @@ class ModelHub:
 
     # --------------------------------------------------------- selection
     def _select(self, kind: str, pose: bool):
-        files = {sz: config.MODELS_DIR / f"{kind}_{sz}.onnx" for sz in (640, 480)}
-        files = {sz: p for sz, p in files.items() if p.exists()}
-        if not files:
+        # (large, size) -> file; "large" is the more accurate "_s" model, if shipped
+        files = {(large, sz): config.MODELS_DIR / f"{kind}{'_s' if large else ''}_{sz}.onnx"
+                 for large in (True, False) for sz in (640, 480)}
+        files = {key: p for key, p in files.items() if p.exists()}
+        if not any(not large for large, _ in files):
             raise FileNotFoundError(f"Model files for '{kind}' are missing in {config.MODELS_DIR}")
         prof = _load_profile()
         entry = prof["models"].get(kind)
         forced = os.environ.get("CCTV_MODEL_SIZE")
-        if entry and entry.get("size") in files and not forced:
-            m = YoloModel(files[entry["size"]], pose=pose, prefer=entry["backend"])
+        key = (bool(entry.get("large")), entry.get("size")) if entry and "large" in entry else None
+        if key in files and not forced:
+            m = YoloModel(files[key], pose=pose, prefer=entry["backend"])
             if m.backend == entry["backend"]:
                 return m, entry
         # measure every combination once on this computer
         results = []
-        for sz, path in sorted(files.items(), reverse=True):
+        for (large, sz), path in sorted(files.items(), reverse=True):
             for backend in ("openvino", "onnxruntime"):
                 try:
                     m = YoloModel(path, pose=pose, prefer=backend)
                     if m.backend != backend:
                         continue
                     ms = m.latency_ms()
-                    results.append((sz, backend, ms, m))
-                    log.info("profile %s %spx %s: %.1f ms", kind, sz, backend, ms)
+                    results.append((large, sz, backend, ms, m))
+                    log.info("profile %s%s %spx %s: %.1f ms", kind, "_s" if large else "", sz, backend, ms)
                 except Exception as exc:  # pragma: no cover
                     log.warning("profile %s %s %s failed: %s", kind, sz, backend, exc)
-        if not results:
+        if not any(not r[0] for r in results):
             raise RuntimeError(f"No runtime could load the '{kind}' model")
-        best_by_size = {}
-        for sz, backend, ms, m in results:
-            if sz not in best_by_size or ms < best_by_size[sz][2]:
-                best_by_size[sz] = (sz, backend, ms, m)
-        if forced and forced.isdigit() and int(forced) in best_by_size:
-            pick = best_by_size[int(forced)]
-        elif 640 in best_by_size and best_by_size[640][2] <= FAST_ENOUGH_MS:
-            pick = best_by_size[640]
+        best = {}
+        for r in results:
+            if (r[0], r[1]) not in best or r[3] < best[(r[0], r[1])][3]:
+                best[(r[0], r[1])] = r
+        large_ok = [r for (large, _), r in best.items() if large and r[3] <= LARGE_MODEL_MS]
+        if forced and forced.isdigit() and (False, int(forced)) in best:
+            pick = best[(False, int(forced))]
+        elif large_ok:
+            pick = max(large_ok, key=lambda r: r[1])
+        elif (False, 640) in best and best[(False, 640)][3] <= FAST_ENOUGH_MS:
+            pick = best[(False, 640)]
         else:
-            pick = min(best_by_size.values(), key=lambda r: (r[0] != 480, r[2]))
-        entry = {"size": pick[0], "backend": pick[1], "ms": round(pick[2], 1),
-                 "measured": {f"{r[0]}-{r[1]}": round(r[2], 1) for r in results}}
+            pick = min((r for (large, _), r in best.items() if not large), key=lambda r: (r[1] != 480, r[3]))
+        entry = {"large": pick[0], "size": pick[1], "backend": pick[2], "ms": round(pick[3], 1),
+                 "file": files[(pick[0], pick[1])].name,
+                 "measured": {f"{'s-' if r[0] else ''}{r[1]}-{r[2]}": round(r[3], 1) for r in results}}
         prof["models"][kind] = entry
         _save_profile(prof)
-        return pick[3], entry
+        return pick[4], entry
 
     # -------------------------------------------------------------- loading
     def ensure(self, module: str) -> None:

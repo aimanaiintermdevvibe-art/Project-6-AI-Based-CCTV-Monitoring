@@ -48,6 +48,15 @@ export function useSession(sessionId, imgRef, { onFrame } = {}) {
     return false;
   }, []);
 
+  const sendCommand = useCallback((obj) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj));
+      return true;
+    }
+    return false;
+  }, []);
+
   const bufferedAmount = useCallback(() => (wsRef.current ? wsRef.current.bufferedAmount : 0), []);
 
   useEffect(() => {
@@ -150,5 +159,5 @@ export function useSession(sessionId, imgRef, { onFrame } = {}) {
     };
   }, [sessionId, imgRef]);
 
-  return { ...state, connected, send, bufferedAmount };
+  return { ...state, connected, send, sendCommand, bufferedAmount };
 }

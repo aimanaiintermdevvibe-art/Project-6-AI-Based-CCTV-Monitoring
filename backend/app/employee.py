@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .behaviour_flags import BehaviourFlagDetector
 from .employees import initials, short_name
 from .zones import PixelZones
 
@@ -39,10 +40,14 @@ class PersonTrack:
     kpts: np.ndarray | None = None
     hist: deque = field(default_factory=lambda: deque(maxlen=900))      # (t, cx, cy, h, rel_kpts)
     raw: deque = field(default_factory=lambda: deque(maxlen=60))        # (t, posture)
+    geo: deque = field(default_factory=lambda: deque(maxlen=120))       # (t, top, h, cx, bottom, feet_visible)
+    scale: float = 0.0                              # estimated standing body height in pixels
+    body: str | None = None                         # sitting | standing, held until evidence changes it
+    body_since: float = 0.0
+    move_since: float | None = None                 # moving fast enough to walk since
+    stop_since: float | None = None                 # slow enough to stop walking since
     posture: str = "standing"
     posture_since: float = 0.0
-    candidate: str | None = None
-    candidate_since: float = 0.0
     activity: str = "standing"
     activity_since: float = 0.0
     idle_since: float | None = None
@@ -116,7 +121,9 @@ class EmployeeAnalyzer:
                  roster: list[dict] | None = None, desk_employees: dict[str, str] | None = None):
         self.z = zones
         self.s = settings
+        self.frame_w = frame_size[0] if frame_size else None
         self.frame_h = frame_size[1] if frame_size else None
+        self.t_start: float | None = None
         self.tracks: dict[int, PersonTrack] = {}
         desk_employees = desk_employees or {}
         self.desks = [DeskState(w.id, w.name, desk_employees.get(w.id)) for w in zones.workstations]
@@ -134,6 +141,7 @@ class EmployeeAnalyzer:
         self.peak_people = 0
         self.archive: dict[int, dict] = {}   # people who left the view (for statistics)
         self._frame_ids: set = set()
+        self.flags = BehaviourFlagDetector()
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -144,55 +152,99 @@ class EmployeeAnalyzer:
         pts = [k[i, :2] for i in (L_SH, R_SH, L_HIP, R_HIP) if k[i, 2] >= KP_CONF]
         return np.mean(pts, axis=0) if len(pts) >= 2 else None
 
-    def _hidden_legs(self, box, in_desk: bool) -> str:
-        """Posture when the legs are not visible.
-
-        At a workstation the desk hides the legs of a seated person. A body cut
-        off by the bottom of the image is typical of someone seated in front of
-        a webcam. A body hidden by an object in the scene (a counter, a railing)
-        usually belongs to a standing person.
-        """
+    # ------------------------------------------------------------------ posture
+    # Sitting and standing look identical from the chest up, so a single frame only
+    # decides when the legs show it. Otherwise the posture is kept, changed only by
+    # the person visibly standing up / sitting down, and new people get a prior from
+    # the scene (inside a workstation zone: sitting; elsewhere: standing).
+    def _prior(self, box, in_desk: bool, t: float) -> str:
         if in_desk:
             return "sitting"
-        if self.frame_h and box[3] >= 0.96 * self.frame_h:
-            return "sitting"
-        mode = self.s.get("hidden_legs", "auto")
-        if mode == "auto":
-            # zones drawn: the operator marked where staff sit, others (e.g. customers at a
-            # counter) are standing; no zones: a typical desk / webcam scene -> sitting
-            return "standing" if self.z.workstations else "sitting"
-        return "sitting" if mode == "sitting" else "standing"
-
-    def _posture(self, box, k, in_desk: bool) -> str:
+        if self.frame_w and self.frame_h and t - self.t_start > 1.0:
+            m = 0.02
+            if (box[0] <= m * self.frame_w or box[2] >= (1 - m) * self.frame_w
+                    or box[1] <= m * self.frame_h or box[3] >= (1 - m) * self.frame_h):
+                return "standing"    # walked into the picture
+        if self.z.workstations:
+            return "sitting" if self.s.get("hidden_legs", "auto") == "sitting" else "standing"
         x1, y1, x2, y2 = box
-        w, h = max(1.0, x2 - x1), max(1.0, y2 - y1)
-        aspect = h / w
+        aspect = (y2 - y1) / max(1.0, x2 - x1)
+        if self.s.get("hidden_legs") in ("sitting", "standing"):
+            return self.s["hidden_legs"]
+        return "standing" if aspect >= 1.6 else "sitting"
+
+    @staticmethod
+    def _leg_evidence(box, k):
+        """'sitting' / 'standing' when the hips and legs show it clearly, else None."""
         if k is None:
-            return self._hidden_legs(box, in_desk)
-        sh = [k[i, :2] for i in (L_SH, R_SH) if k[i, 2] >= KP_CONF]
-        hp = [k[i, :2] for i in (L_HIP, R_HIP) if k[i, 2] >= KP_CONF]
-        torso = None
-        if sh and hp:
-            torso = float(np.linalg.norm(np.mean(sh, 0) - np.mean(hp, 0)))
-        ratios, angles = [], []
-        for hip, knee, ank in ((L_HIP, L_KNEE, L_ANK), (R_HIP, R_KNEE, R_ANK)):
-            # occluded legs are often "guessed" by the pose model with medium confidence
-            if k[hip, 2] >= KP_CONF and k[knee, 2] >= KP_LEG and torso and torso > 4:
-                ratios.append((k[knee, 1] - k[hip, 1]) / torso)
-                if k[ank, 2] >= KP_LEG:
-                    angles.append(_angle(k[hip, :2], k[knee, :2], k[ank, :2]))
-        if ratios:
-            r = float(np.mean(ratios))
-            ang = float(np.mean(angles)) if angles else None
-            if r < 0.50:
+            return None
+        sh = [i for i in (L_SH, R_SH) if k[i, 2] >= KP_CONF]
+        hips = [i for i in (L_HIP, R_HIP) if k[i, 2] >= 0.5]
+        if not sh or not hips:
+            return None
+        sh_mid = k[sh, :2].mean(0)
+        hp_mid = k[hips, :2].mean(0)
+        torso = float(np.linalg.norm(sh_mid - hp_mid))
+        if torso < 4 or hp_mid[1] <= sh_mid[1]:
+            return None
+        s, hip, knee, ank = max(((L_SH, L_HIP, L_KNEE, L_ANK), (R_SH, R_HIP, R_KNEE, R_ANK)),
+                                key=lambda q: k[q[2], 2] + k[q[3], 2])
+        hip_pt = k[hip, :2] if k[hip, 2] >= 0.5 else hp_mid
+        sh_pt = k[s, :2] if k[s, 2] >= KP_CONF else sh_mid
+        knee_ok = k[knee, 2] >= KP_LEG
+        ank_ok = knee_ok and k[ank, 2] >= KP_LEG
+        thigh = (k[knee, 1] - hip_pt[1]) / torso          # knee below the hip, in torso lengths
+        hip_ang = _angle(sh_pt, hip_pt, k[knee, :2])
+        knee_ang = _angle(hip_pt, k[knee, :2], k[ank, :2]) if ank_ok else None
+        if knee_ok:
+            if thigh < 0.45 and (hip_ang < 140 or (knee_ang is not None and knee_ang < 140)):
                 return "sitting"
-            if ang is not None and ang < 125 and r < 0.85:
-                return "sitting"
-            if ang is not None and ang >= 140:
+            if (ank_ok and knee_ang >= 155 and hip_ang >= 155 and thigh >= 0.55
+                    and (k[ank, 1] - hip_pt[1]) / torso >= 1.15):
                 return "standing"
-            return "standing" if r >= 0.62 or aspect > 2.2 else "sitting"
-        # legs not visible (e.g. hidden behind a desk or counter)
-        return self._hidden_legs(box, in_desk)
+        # straight thighs below the hips while the lower legs are hidden (desk, counter)
+        below = (box[3] - hp_mid[1]) / torso
+        if (max(k[i, 2] for i in hips) >= 0.8 and below >= 0.3 and thigh >= 0.5 and hip_ang >= 155
+                and (knee_ang is None or knee_ang >= 150)):
+            return "standing"
+        return None
+
+    def _height_change(self, tr: PersonTrack, t: float):
+        """'standing' / 'sitting' when the person stood up / sat down on the spot.
+
+        Compares the last 0.3 s with the person's position 1-6 s earlier: standing
+        up lifts the shoulders and the top of the box (or, seen from above, makes
+        the box much taller over fixed feet); sitting down does the opposite and
+        also lowers the hips, which bending over a desk does not.
+        """
+        if tr.body is None:
+            return None
+        now = [g for g in tr.geo if t - g[0] <= 0.3]
+        ref = [g for g in tr.geo if max(tr.body_since + 0.3, t - 6.0) <= g[0] <= t - 1.0]
+        if len(now) < 2 or len(ref) < 3:
+            return None
+        med = lambda rows, i: float(np.median([r[i] for r in rows]))  # noqa: E731
+        S, h_ref, h_now = med(ref, 8), med(ref, 2), med(now, 2)
+        if abs(med(now, 3) - med(ref, 3)) > 0.35 * S:
+            return None                              # moved away: walking, not standing up
+        d_sh = med(ref, 6) - med(now, 6)             # shoulders moved up (+) / down (-)
+        d_top = med(ref, 1) - med(now, 1)
+        bottom_fixed = abs(med(now, 4) - med(ref, 4)) <= 0.25 * h_ref   # a small step is normal
+        hips_now = [g[7] for g in now if g[7] is not None]
+        hips_ref = [g[7] for g in ref if g[7] is not None]
+        if tr.body == "sitting":
+            if d_sh >= 0.15 * S and d_top >= 0.12 * S and h_now >= 0.8 * h_ref:
+                return "standing"
+            if h_now >= 1.25 * h_ref and bottom_fixed and d_top >= 0.15 * h_ref and d_sh >= 0.06 * S:
+                return "standing"
+            return None
+        if len(hips_now) >= 2 and len(hips_ref) >= 3 and np.median(hips_now) - np.median(hips_ref) < 0.08 * S:
+            return None                              # hips stayed up: bending forward, not sitting
+        if d_sh <= -0.16 * S and d_top <= -0.12 * S and h_now <= 1.05 * h_ref:
+            return "sitting"
+        if h_now <= 0.8 * h_ref and bottom_fixed and d_top <= -0.15 * h_ref and d_sh <= -0.06 * S:
+            return "sitting"
+        return None
 
     def _anchor(self, box, k):
         # shoulders are the most reliably visible joints at a desk; hips behind a desk
@@ -215,22 +267,46 @@ class EmployeeAnalyzer:
                 rel[j, 2] = 1.0
         return rel
 
+    @staticmethod
+    def _body_scale(box, k, sitting: bool) -> float:
+        """Standing body height in pixels, also when the legs are hidden behind a desk."""
+        h = float(box[3] - box[1])
+        s = h
+        if k is None:
+            return 2.0 * h if sitting else h
+        sh_ok = min(k[L_SH, 2], k[R_SH, 2]) >= 0.5
+        if sh_ok:
+            s = max(s, abs(float(k[L_SH, 0] - k[R_SH, 0])) / 0.28)    # shoulder width (front view)
+        if sh_ok and min(k[L_HIP, 2], k[R_HIP, 2]) >= 0.5:
+            torso = float(np.linalg.norm((k[L_SH, :2] + k[R_SH, :2]) / 2 - (k[L_HIP, :2] + k[R_HIP, :2]) / 2))
+            s = max(s, torso / 0.30)
+        elif sitting:
+            s = max(s, 2.0 * h)          # head to desk is about half the standing height
+        return s
+
     def _speed(self, tr: PersonTrack, t: float) -> float:
-        if len(tr.hist) < 2:
+        """Movement over the ground in body heights per second (about the last second).
+
+        Sideways movement of the shoulders, plus forward / backward movement of the
+        feet when they are visible. Up / down movement of the upper body (sitting
+        down, standing up, leaning) is not walking.
+        """
+        if tr.scale <= 0:
             return 0.0
-        t_now, cx, cy, h, _ = tr.hist[-1]
-        ref = None
-        for item in reversed(tr.hist):
-            if t_now - item[0] >= 1.0:
-                ref = item
-                break
-        if ref is None:
-            ref = tr.hist[0]
-        dt = t_now - ref[0]
-        if dt < 0.4:
+        now = [g for g in tr.geo if t - g[0] <= 0.3]
+        old = [g for g in tr.geo if 0.8 <= t - g[0] <= 1.3]
+        if not old:
+            old = [g for g in tr.geo if t - g[0] >= 0.4][:3]
+        if not now or not old:
             return tr.speed
-        hh = max(10.0, (h + ref[3]) / 2)
-        return math.hypot(cx - ref[1], cy - ref[2]) / hh / dt
+        dt = float(np.mean([g[0] for g in now]) - np.mean([g[0] for g in old]))
+        if dt < 0.25:
+            return tr.speed
+        dx = float(np.median([g[3] for g in now]) - np.median([g[3] for g in old]))
+        dy = 0.0
+        if all(g[5] for g in now) and all(g[5] for g in old):
+            dy = float(np.median([g[4] for g in now]) - np.median([g[4] for g in old]))
+        return math.hypot(dx, dy) / tr.scale / dt
 
     def _is_still(self, tr: PersonTrack, t: float, window: float, margin: float = 1.0) -> bool:
         """True when the body and key joints barely moved during `window` seconds.
@@ -286,11 +362,23 @@ class EmployeeAnalyzer:
                     return False
         return True
 
+    def view_changed(self, t: float) -> None:
+        """The camera view changed: forget positions so the jump is not seen as movement."""
+        for tr in self.tracks.values():
+            tr.hist.clear()
+            tr.geo.clear()
+            tr.raw.clear()
+            tr.speed = 0.0
+        for e in self.emps.values():
+            e.seat = None
+
     # ------------------------------------------------------------------- update
     def update(self, t: float, xyxy: np.ndarray, ids: np.ndarray, kpts: np.ndarray | None) -> list[dict]:
         events: list[dict] = []
         dt = 0.0 if self.t_prev is None else max(0.0, min(1.0, t - self.t_prev))
         self.t_prev = t
+        if self.t_start is None:
+            self.t_start = t
         seen = set()
         self._frame_ids = set(ids.tolist())   # everyone detected in this frame
 
@@ -307,6 +395,20 @@ class EmployeeAnalyzer:
             h = float(box[3] - box[1])
             center = self._anchor(box, k)
             tr.hist.append((t, float(center[0]), float(center[1]), h, self._rel_kpts(k, center, max(h, 10.0))))
+            feet = (k is not None and max(k[L_ANK, 2], k[R_ANK, 2]) >= KP_LEG
+                    and max(k[L_ANK, 1], k[R_ANK, 1]) >= box[3] - 0.1 * h)
+            hips = [k[i, 1] for i in (L_HIP, R_HIP) if k is not None and k[i, 2] >= 0.5]
+            s_now = self._body_scale(box, k, tr.body == "sitting")
+            # a person does not get shorter by sitting down: the scale grows at once but
+            # shrinks only while standing / walking (moving away from the camera)
+            if tr.scale <= 0:
+                tr.scale = s_now
+            elif tr.body == "sitting" and tr.posture != "walking":
+                tr.scale = max(s_now, tr.scale)
+            else:
+                tr.scale = max(s_now, tr.scale * math.exp(-0.25 * dt))
+            tr.geo.append((t, float(box[1]), h, float(center[0]), float(box[3]), bool(feet), float(center[1]),
+                           float(np.mean(hips)) if hips else None, s_now))
 
             # which workstation is this person at?
             bx, by = (box[0] + box[2]) / 2, box[3]
@@ -326,20 +428,44 @@ class EmployeeAnalyzer:
                     events.append(self._event(t, "restricted", "alert", who, rz.name,
                                               f"{who} entered restricted area {rz.name}"))
 
-            # posture + walking (raw), then smoothing
+            # sitting / standing: clear evidence changes it, otherwise it is kept
             tr.speed = self._speed(tr, t)
-            raw = "walking" if tr.speed > self.s["walk_speed"] else self._posture(box, k, tr.zone is not None)
-            tr.raw.append((t, raw))
-            recent = [p for (tt, p) in tr.raw if t - tt <= 1.2]
-            majority = max(set(recent), key=recent.count) if recent else raw
-            if majority != tr.posture:
-                if tr.candidate != majority:
-                    tr.candidate, tr.candidate_since = majority, t
-                elif t - tr.candidate_since >= 0.8 or t - tr.first_seen < 1.0:
-                    tr.posture, tr.posture_since = majority, t
-                    tr.candidate = None
+            at_desk = tr.zone is not None
+            ev = self._leg_evidence(box, k) or self._height_change(tr, t)
+            if tr.body is None:
+                tr.body, tr.body_since = ev or self._prior(box, at_desk, t), t
+            tr.raw.append((t, ev))
+            window = [(tt, e) for (tt, e) in tr.raw if t - tt <= 0.8]
+            recent = [(tt, e) for (tt, e) in window if e is not None]
+            other = [(tt, e) for (tt, e) in recent if e != tr.body]
+            thr = self.s["walk_speed"] * (1.5 if at_desk and tr.body == "sitting" else 1.0)
+            striding = tr.posture == "walking" and tr.speed >= thr   # legs often look bent mid-stride
+            if (other and t - other[0][0] >= 0.2 and len(other) >= max(3, 0.4 * len(window))
+                    and len(other) >= 0.6 * len(recent) and not striding):
+                tr.body, tr.body_since = other[-1][1], t
+
+            # walking: sustained movement over the ground (a rolling chair is slower)
+            if tr.posture != "walking":
+                if tr.speed > thr and (ev != "sitting" or tr.speed > 1.5 * thr):
+                    tr.move_since = t if tr.move_since is None else tr.move_since
+                    if t - tr.move_since >= 0.3:
+                        tr.posture, tr.posture_since = "walking", t
+                        tr.body, tr.body_since = "standing", t
+                        tr.stop_since = None
+                else:
+                    tr.move_since = None
+            elif tr.body == "sitting":
+                tr.posture, tr.posture_since = "sitting", t      # sat down at the end of the walk
+                tr.move_since = tr.stop_since = None
+            elif tr.speed < 0.6 * thr:
+                tr.stop_since = t if tr.stop_since is None else tr.stop_since
+                if t - tr.stop_since >= 0.3:
+                    tr.posture, tr.posture_since = tr.body, t
+                    tr.move_since = None
             else:
-                tr.candidate = None
+                tr.stop_since = None
+            if tr.posture != "walking" and tr.posture != tr.body:
+                tr.posture, tr.posture_since = tr.body, t
 
             # idle on top of sitting / standing
             activity = tr.posture
@@ -377,6 +503,10 @@ class EmployeeAnalyzer:
         events.extend(self._update_desks(t, dt, seen))
         visible = [self.tracks[i] for i in seen]
         self.peak_people = max(self.peak_people, len(visible))
+        # behaviour flags (phone use, head down, hand raised)
+        flag_people = [{"id": tr.id, "kpts": tr.kpts, "box": tr.box,
+                        "label": self._who(tr)} for tr in visible]
+        events.extend(self.flags.update(t, flag_people))
         if t >= self._next_sample:
             self._next_sample = t + 1.0
             counts = {a: 0 for a in ACTIVITIES}
@@ -545,7 +675,8 @@ class EmployeeAnalyzer:
             if tr.last_seen == self.t_prev:
                 label = short_name(self.emps[tr.employee].name) if tr.employee else f"Person {tr.id}"
                 out.append({"id": tr.id, "activity": tr.activity, "zone": self._zone_name(tr.zone),
-                            "box": tr.box, "kpts": tr.kpts, "label": label})
+                            "box": tr.box, "kpts": tr.kpts, "label": label,
+                            "flags": self.flags.active_flags_for(tr.id)})
         return out
 
     def employees_report(self, t: float) -> list[dict]:
@@ -631,10 +762,11 @@ class EmployeeAnalyzer:
             "desks_present": sum(1 for d in self.desks if d.state == "present"),
             "counts": counts,
             "activity_seconds": share,
-            # share of observed time that was not idle
             "active_pct": round(100.0 * (total - share["idle"]) / total, 1) if total > 0 else None,
             "breaks": sum(d.breaks for d in self.desks),
             "tracked": len(self.archive) + sum(1 for tr in self.tracks.values() if sum(tr.durations.values()) >= 1.0),
+            "flag_types": self.flags.flags_summary(),
+            "flags_total": sum(self.flags.flag_counts.values()),
         }
 
     def desks_report(self, t: float) -> list[dict]:

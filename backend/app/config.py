@@ -49,7 +49,7 @@ DEFAULT_SETTINGS: dict = {
     "person_conf": 0.40,
     "idle_seconds": 15.0,         # no significant movement for this long -> Idle
     "idle_motion": 0.045,         # movement threshold (fraction of body height)
-    "walk_speed": 0.32,           # body heights per second -> Walking
+    "walk_speed": 0.22,           # body heights per second -> Walking
     "present_after": 2.0,         # seconds a desk must be occupied to count as Present
     "away_after": 5.0,            # seconds a desk must be empty to count as Away
     "hidden_legs": "auto",        # posture when legs are hidden outside workstations: auto | sitting | standing

@@ -42,6 +42,9 @@ def make_y4m(src: Path, dst: Path, seconds=12, w=640, h=360, fps=15):
             n += 1
 
 
+PLAY, PAUSE, STOP = "button[title='Play']", "button[title='Pause']", "button[title='Stop']"
+
+
 def shot(page, name):
     page.screenshot(path=str(OUT / f"{name}.png"), full_page=True)
     print("screenshot", name)
@@ -89,7 +92,7 @@ def main():
         page.click("button:has-text('Cancel')")
 
         # ---- zone editor
-        page.wait_for_selector("button:has-text('Start')", timeout=120000)
+        page.wait_for_selector(PLAY, timeout=120000)
         page.click("text=Zones")
         page.wait_for_selector("text=Zone editor")
         time.sleep(1)
@@ -109,24 +112,25 @@ def main():
         rows.first.locator("button", has_text="Replay").click()
         time.sleep(11)
         shot(page, "06_parking_replay")
-        page.wait_for_selector("button:has-text('Start')", timeout=120000)
+        page.wait_for_selector(PLAY, timeout=120000)
         page.click("text=History")
         rows = page.locator("tr", has_text="Parking").filter(has_text="garage")
         rows.first.locator("button", has_text="Replay").click()
         time.sleep(17)
         shot(page, "07_parking_garage_replay")
-        page.wait_for_selector("button:has-text('Start')", timeout=120000)
+        page.wait_for_selector(PLAY, timeout=120000)
 
-        # ---- upload a video and analyse it (employee, no zones)
+        # ---- upload a video and analyse it (employee, no zones): it waits for Play
         page.click("button:has-text('Employee Activity')")
         page.set_input_files("input[type=file]", str(ROOT / "samples_raw" / "emp_office_desk3.mp4"))
         page.wait_for_selector("text=Uploaded", timeout=120000)
-        page.click("button:has-text('Start')")
+        page.wait_for_selector("text=Press play to start the analysis", timeout=30000)
+        page.click(PLAY)
         page.wait_for_selector("text=Analysing", timeout=120000)
         time.sleep(10)
         shot(page, "08_upload_processing")
-        page.click("button:has-text('Stop')")
-        page.wait_for_selector("button:has-text('Start')", timeout=60000)
+        page.click(PAUSE)
+        page.wait_for_selector(PLAY, timeout=60000)
         page.click("button[aria-label='Delete uploaded video']")
         time.sleep(1)
 
@@ -141,20 +145,29 @@ def main():
         page.click("button:has-text('2 × 2')")
         time.sleep(2)
         page.locator("button[aria-label*='open with full analytics']").first.click()
-        page.wait_for_selector("button:has-text('Stop')", timeout=60000)
+        page.wait_for_selector(PAUSE, timeout=60000)
         time.sleep(6)
         shot(page, "12_wall_open_camera")
-        page.click("button:has-text('Stop')")
-        page.wait_for_selector("button:has-text('Start')", timeout=60000)
+        page.click(PAUSE)
+        page.wait_for_selector(PLAY, timeout=60000)
 
-        # ---- live webcam (employee)
+        # ---- choosing a sample video plays it at once (no button)
         page.click("button:has-text('Employee Activity')")
+        page.locator("select").first.select_option(label="Phone call at desk · behaviour flags demo")
+        page.wait_for_selector("text=Analysing", timeout=120000)
+        time.sleep(6)
+        shot(page, "13_sample_autoplay")
+        page.click(PAUSE)
+        page.wait_for_selector(PLAY, timeout=60000)
+
+        # ---- live webcam (employee): the play button starts the camera
         page.click("button:has-text('Webcam')")
-        page.click("button:has-text('Start')")
+        page.wait_for_selector("text=Press play to start the webcam", timeout=30000)
+        page.click(PLAY)
         page.wait_for_selector("text=LIVE", timeout=180000)
         time.sleep(14)
         shot(page, "09_webcam_live")
-        page.click("button:has-text('Stop')")
+        page.click(STOP)
         time.sleep(2)
         browser.close()
     print("console errors:", errors if errors else "none")

@@ -66,4 +66,6 @@ export function uploadVideo(file, onProgress) {
 export const exportUrl = (sid, kind) => `/api/sessions/${sid}/export/${kind}`;
 export const thumbUrl = (vid) => `/api/videos/${vid}/thumb`;
 
+export const videoFileUrl = (vid) => `/api/videos/${vid}/file`;
+export const videoAnalyzedUrl = (vid) => `/api/videos/${vid}/analyzed`;
 export const sessionVideoUrl = (id) => `/api/sessions/${id}/video`;

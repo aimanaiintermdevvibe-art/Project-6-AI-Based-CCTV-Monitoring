@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { exportUrl } from "../api.js";
 import EventLog from "./EventLog.jsx";
 import EmployeeProfile from "./EmployeeProfile.jsx";
@@ -22,8 +22,15 @@ const ACT_SERIES = ACTS.map((k) => ({ key: k, label: ACT_LABELS[k], color: ACT_C
 const ACT_LEGEND = ACTS.map((k) => [ACT_LABELS[k], ACT_COLORS[k]]);
 const EMP_LEGEND = [["Working", EMP_STATE_COLORS.working], ["Idle", EMP_STATE_COLORS.idle], ["Away", EMP_STATE_COLORS.away]];
 
-export default function EmployeeDashboard({ view, videoPanel, exportId, demo, onOverviewSelect }) {
+export default function EmployeeDashboard({ view, videoPanel, exportId, demo, onOverviewSelect, detailMode, setDetailMode, scrollToEvents }) {
   const [openId, setOpenId] = useState(null);
+  const eventsRef = useRef(null);
+
+  useEffect(() => {
+    if (scrollToEvents && detailMode && eventsRef.current) {
+      eventsRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [scrollToEvents, detailMode]);
   const k = view?.kpis || {};
   const series = view?.series || [];
   const counts = k.counts || {};
@@ -60,9 +67,28 @@ export default function EmployeeDashboard({ view, videoPanel, exportId, demo, on
   }));
   const lanes = (view?.timeline || []).map((d) => ({ ...d, name: d.employee || d.name }));
 
+  const handleTileSelect = (tileId) => {
+    if (onOverviewSelect) onOverviewSelect(tileId);
+    setDetailMode(true);
+  };
+
+  if (!detailMode) {
+    return (
+      <div className="grid gap-4">
+        <Overview onSelect={handleTileSelect} />
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-4">
-      <Overview onSelect={onOverviewSelect} />
+      <button
+        className="flex items-center gap-2 text-[13.5px] font-medium text-[#2a78d6] hover:text-[#1a5ba0] w-fit"
+        onClick={() => setDetailMode(false)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 12L6 8l4-4"/></svg>
+        Back to Overview
+      </button>
 
       {/* ---- live view + KPIs */}
       <div className="grid gap-4 grid-cols-1 xl:grid-cols-12">
@@ -181,7 +207,9 @@ export default function EmployeeDashboard({ view, videoPanel, exportId, demo, on
         </Card>
       </div>
 
-      <EventLog events={events} exportHref={exportId ? exportUrl(exportId, "events.csv") : null} maxHeight={260} />
+      <div ref={eventsRef}>
+        <EventLog events={events} exportHref={exportId ? exportUrl(exportId, "events.csv") : null} maxHeight={260} />
+      </div>
 
       {openEmp && (
         <EmployeeProfile

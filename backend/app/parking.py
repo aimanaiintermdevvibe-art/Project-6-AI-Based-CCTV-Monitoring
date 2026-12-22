@@ -96,6 +96,15 @@ class ParkingAnalyzer:
         self._t0: float | None = None
         self.type_counts: dict[str, int] = {}   # unique vehicles seen, by type
         self._counted: set[int] = set()
+        self.view_unstable_until = -1e9
+
+    def view_changed(self, t: float) -> None:
+        """The camera view changed: positions jump, so nothing crosses the gate for a moment."""
+        self.view_unstable_until = t + 1.0
+        for tr in self.tracks.values():
+            tr.side = None
+            tr.hist.clear()
+            tr.centers.clear()
 
     # ------------------------------------------------------------------ update
     def update(self, t: float, frame_full: np.ndarray, scale: float,
@@ -127,7 +136,9 @@ class ParkingAnalyzer:
             # gate line crossing with hysteresis: the centre must move clearly from
             # one side to the other (margin) and within the gate's extent
             g = self.z.gate
-            if g is not None:
+            if t < self.view_unstable_until:
+                tr.side = None
+            elif g is not None:
                 margin = max(4.0, 0.12 * float(box[3] - box[1]))
                 dist = g.signed_dist(*c)
                 side = 1 if dist > margin else -1 if dist < -margin else 0

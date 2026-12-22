@@ -197,6 +197,27 @@ export const IconSwap = make(
     <path d="M21 13v2a4 4 0 0 1-4 4H3" />
   </>
 );
+export const IconMenu = make(
+  <>
+    <line x1="3" y1="6" x2="21" y2="6" />
+    <line x1="3" y1="12" x2="21" y2="12" />
+    <line x1="3" y1="18" x2="21" y2="18" />
+  </>
+);
+export const IconChevronLeft = make(<polyline points="15 18 9 12 15 6" />);
+export const IconFlag = make(
+  <>
+    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+    <line x1="4" y1="22" x2="4" y2="15" />
+  </>
+);
+export const IconMonitor = make(
+  <>
+    <rect x="2" y="3" width="20" height="14" rx="2" />
+    <line x1="8" y1="21" x2="16" y2="21" />
+    <line x1="12" y1="17" x2="12" y2="21" />
+  </>
+);
 export const IconSpinner = ({ size = 16, className = "" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" className={`spin ${className}`} aria-hidden="true">
     <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" fill="none" />

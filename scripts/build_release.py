@@ -28,7 +28,8 @@ PY_URL = f"https://www.python.org/ftp/python/{PY_VERSION}/python-{PY_VERSION}-em
 VC_DLLS = ["msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll", "concrt140.dll"]
 
 MODEL_FILES = [
-    "person_pose_640.onnx", "person_pose_480.onnx", "vehicle_detect_640.onnx", "vehicle_detect_480.onnx",
+    "person_pose_640.onnx", "person_pose_480.onnx", "person_pose_s_480.onnx",
+    "vehicle_detect_640.onnx", "vehicle_detect_480.onnx",
     "plate_detector/yolo-v9-t-384-license-plates-end2end.onnx",
     "plate_ocr/cct-s-v2-global-model/cct_s_v2_global.onnx",
     "plate_ocr/cct-s-v2-global-model/cct_s_v2_global_plate_config.yaml",

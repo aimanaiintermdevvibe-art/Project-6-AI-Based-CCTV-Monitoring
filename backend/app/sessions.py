@@ -65,6 +65,75 @@ def _add_bare_plates(dets, plates):
                       np.concatenate([dets.cls, np.full(len(ex), config.PLATE_CLASS)]).astype(np.int32))
 
 
+def _two_wheelers(dets, min_conf: float):
+    """Vehicles from the COCO detector, with motorbikes handled properly.
+
+    Light motorbikes (70-125 cc, common in Pakistan) are often classed as
+    "bicycle", and a rider hides most of the bike so its score stays low. Two-
+    wheelers therefore count as motorcycles, and a person riding on a weak two-
+    wheeler confirms it. Person boxes are only used for that and then dropped.
+    """
+    from .inference import Detections
+
+    b, conf, cls = dets.xyxy, dets.conf.astype(np.float32).copy(), dets.cls.copy()
+    riders = [(b[i], conf[i]) for i in range(len(b)) if cls[i] == 0]
+    for i in range(len(b)):
+        if cls[i] not in (1, 3):
+            continue
+        cls[i] = 3
+        x1, y1, x2, y2 = b[i]
+        bw, bh = max(1.0, x2 - x1), max(1.0, y2 - y1)
+        for p, pc in riders:
+            pcx = (p[0] + p[2]) / 2
+            if x1 <= pcx <= x2 and p[1] < y1 + 0.3 * bh and p[3] > y1 + 0.25 * bh and (p[2] - p[0]) < 1.6 * bw:
+                conf[i] = max(conf[i], min(0.9, (conf[i] + pc) / 2 + 0.1))
+    keep = (cls != 0) & (conf >= min_conf)
+    # one box per two-wheeler (it may come as both "bicycle" and "motorcycle")
+    idx = [i for i in np.argsort(-conf) if keep[i]]
+    out = []
+    for i in idx:
+        dup = False
+        for j in out:
+            if cls[i] == cls[j] == 3:
+                ix = max(0.0, min(b[i, 2], b[j, 2]) - max(b[i, 0], b[j, 0]))
+                iy = max(0.0, min(b[i, 3], b[j, 3]) - max(b[i, 1], b[j, 1]))
+                ai = (b[i, 2] - b[i, 0]) * (b[i, 3] - b[i, 1])
+                aj = (b[j, 2] - b[j, 0]) * (b[j, 3] - b[j, 1])
+                if ix * iy / max(1.0, ai + aj - ix * iy) > 0.5:
+                    dup = True
+                    break
+        if not dup:
+            out.append(i)
+    out = np.array(sorted(out), int)
+    return Detections(b[out].astype(np.float32), conf[out], cls[out].astype(np.int32))
+
+
+def _view_signature(img: np.ndarray) -> np.ndarray:
+    return cv2.cvtColor(cv2.resize(img, (64, 36), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+
+def _view_changed(prev: np.ndarray | None, cur: np.ndarray) -> bool:
+    """True when most of the picture changed at once (a cut / camera moved), not
+    when one large object enters: 10 of 16 regions must change clearly."""
+    if prev is None:
+        return False
+    cells = np.abs(cur - prev).reshape(4, 9, 4, 16).mean(axis=(1, 3)) / 255.0
+    return int((cells > 0.10).sum()) >= 10
+
+
+def _make_tracker(eff_fps: float, conf_thr: float):
+    from trackers import ByteTrackTracker
+
+    return ByteTrackTracker(
+        lost_track_buffer=max(10, int(round(3.0 * eff_fps))),   # keep lost tracks ~3 s
+        frame_rate=max(1.0, eff_fps),
+        track_activation_threshold=conf_thr + 0.05,
+        high_conf_det_threshold=conf_thr,
+        minimum_consecutive_frames=2,
+        minimum_iou_threshold=0.2,   # stricter than default: avoids ID swaps between overlapping objects
+    )
+
+
 def _drop_nested_people(dets):
     """Remove duplicate person boxes: a box almost entirely inside a bigger one that
     starts at the same head (the pose model sometimes returns both a full-body and an
@@ -185,12 +254,16 @@ class Session:
         self.last_input = time.time()
         self.thread: threading.Thread | None = None
         self._event_seq = 0
+        self._seek_to: float | None = None
+        self._seek_lock = threading.Lock()
+        self._file_source = None
         self._reset_store()
 
     # ----------------------------------------------------------------- clients
     def _reset_store(self):
         self.store = {"events": [], "series": [], "kpis": {}, "desks": [], "timeline": [], "slots": [],
-                      "records": [], "people_stats": [], "employees": [], "t": 0.0, "clock": "", "frame": 0}
+                      "records": [], "people_stats": [], "employees": [], "flags": [], "flag_types": [],
+                      "t": 0.0, "clock": "", "frame": 0}
 
     def info(self) -> dict:
         return {"id": self.id, "module": self.module, "source_type": self.source_type,
@@ -244,7 +317,8 @@ class Session:
                 del st["events"][:-3000]
         if msg.get("series_points"):
             st["series"].extend(msg["series_points"])
-        for k in ("kpis", "desks", "timeline", "slots", "records", "people_stats", "employees"):
+        for k in ("kpis", "desks", "timeline", "slots", "records", "people_stats", "employees",
+                  "flags", "flag_types"):
             if k in msg:
                 st[k] = msg[k]
         st["t"], st["clock"], st["frame"] = msg.get("t", 0), msg.get("clock", ""), msg.get("frame", 0)
@@ -259,6 +333,15 @@ class Session:
     def stop(self):
         self.stop_event.set()
         self.input_event.set()
+
+    def seek(self, fraction: float):
+        with self._seek_lock:
+            self._seek_to = max(0.0, min(1.0, fraction))
+
+    def _take_seek(self) -> float | None:
+        with self._seek_lock:
+            v, self._seek_to = self._seek_to, None
+        return v
 
     @property
     def active(self) -> bool:
@@ -297,7 +380,18 @@ class Session:
             frame_idx = -1
             self.last_input = time.time()   # model loading may take a while on the first start
 
+            self._file_source = cap if self.source_type == "file" else None
+
             while not self.stop_event.is_set():
+                # ---------------- handle seek
+                if self.source_type == "file":
+                    seek_frac = self._take_seek()
+                    if seek_frac is not None and cap is not None:
+                        cap.seek(seek_frac)
+                        self.progress = seek_frac
+                        wall_start = time.time() - seek_frac * (total / (self.video.get("fps") or 25.0))
+                        t_first = None
+
                 # ---------------- acquire a frame
                 if self.source_type == "file":
                     item = cap.next()
@@ -394,7 +488,6 @@ class Session:
     def _new_run(self, eff_fps: float):
         """Per-session processing state (tracker, analyzer, outputs)."""
         import supervision as sv
-        from trackers import ByteTrackTracker
 
         s = self.settings
         conf_thr = s["person_conf"] if self.module == "employee" else s["vehicle_conf"]
@@ -408,14 +501,8 @@ class Session:
             title = "LIVE WEBCAM · " + ("Employee" if self.module == "employee" else "Parking")
         return SimpleNamespace(
             sv=sv,
-            tracker=ByteTrackTracker(
-                lost_track_buffer=max(10, int(round(3.0 * eff_fps))),   # keep lost tracks ~3 s
-                frame_rate=max(1.0, eff_fps),
-                track_activation_threshold=conf_thr + 0.05,
-                high_conf_det_threshold=conf_thr,
-                minimum_consecutive_frames=2,
-                minimum_iou_threshold=0.2,   # stricter than default: avoids ID swaps between overlapping objects
-            ),
+            tracker=_make_tracker(eff_fps, conf_thr), conf_thr=conf_thr,
+            view_sig=None, id_base=0, max_id=0,
             low_thr=max(0.15, conf_thr - 0.15),   # weaker detections only help keep existing tracks
             eff_fps=eff_fps, zones_cfg=zones_cfg, gate_default=gate_default, title=title,
             ana=None, pz=None, writer=None, states=None, n_out=0,
@@ -454,11 +541,20 @@ class Session:
                 intro.append("No parking slots drawn: occupancy uses entries minus exits.")
         ana, pz = run.ana, run.pz
 
+        # ---------------- camera view changed (edited footage, moved camera): start tracking afresh
+        sig = _view_signature(proc)
+        if _view_changed(run.view_sig, sig):
+            run.tracker = _make_tracker(run.eff_fps, run.conf_thr)
+            run.id_base = run.max_id
+            ana.view_changed(t)
+        run.view_sig = sig
+
         # ---------------- detection + tracking
         if self.module == "employee":
             dets = _drop_nested_people(hub.pose(proc, conf=run.low_thr))
         else:
-            dets = hub.vehicle(proc, conf=run.low_thr, classes=set(config.VEHICLE_CLASSES))
+            raw = hub.vehicle(proc, conf=min(run.low_thr, 0.10), classes={0, 1} | set(config.VEHICLE_CLASSES))
+            dets = _two_wheelers(raw, run.low_thr)
             if self.source_type == "webcam" or s.get("plates_direct"):
                 dets = _add_bare_plates(dets, hub.plates.detect_plates(proc))
         sv_d = sv.Detections(xyxy=dets.xyxy.astype(np.float32), confidence=dets.conf.astype(np.float32),
@@ -470,7 +566,9 @@ class Session:
             tracked = sv.Detections(xyxy=np.zeros((0, 4), np.float32), confidence=np.zeros((0,), np.float32),
                                     class_id=np.zeros((0,), int), tracker_id=np.zeros((0,), int),
                                     data={"idx": np.zeros((0,), int)})
-        ids = tracked.tracker_id.astype(int) + 1   # show IDs starting at 1
+        ids = tracked.tracker_id.astype(int) + 1 + run.id_base   # show IDs starting at 1
+        if len(ids):
+            run.max_id = max(run.max_id, int(ids.max()))
         idx = np.asarray(tracked.data.get("idx", np.zeros((0,), int))).astype(int)
 
         # ---------------- analysis
@@ -514,6 +612,8 @@ class Session:
             run.last_series = len(ana.series)
         if self.module == "employee":
             msg["desks"] = ana.desks_report(t)
+            msg["flag_types"] = ana.flags.flags_summary()
+            msg["flags"] = ana.flags.completed_flags()
             if t - run.last_timeline >= 1.0:
                 msg["timeline"] = ana.timeline()
                 msg["people_stats"] = ana.people_stats()

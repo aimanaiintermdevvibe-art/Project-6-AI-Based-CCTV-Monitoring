@@ -1,10 +1,12 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { exportUrl } from "../api.js";
 import EventLog from "./EventLog.jsx";
+import Overview from "./Overview.jsx";
 import { StackedRows, StatTile, TimeAreaChart, TimeLineChart } from "./charts.jsx";
 import { makeXFmt } from "./EmployeeDashboard.jsx";
 import { Card, Empty, FLOW_COLORS, Legend, STATUS, VEH_COLORS, fmtDuration } from "./ui.jsx";
 import { IconCar, IconClock, IconDownload, IconGauge, IconIn, IconOut, IconPlate } from "./Icons.jsx";
+import { DEMO_PARKING_OVERVIEW } from "../demoData.js";
 
 const TYPES = ["Car", "Motorcycle", "Bus", "Truck"];
 const FLOW_SERIES = [
@@ -17,7 +19,7 @@ function occColor(p) {
   return p >= 90 ? STATUS.critical : p >= 70 ? STATUS.warning : "#2a64ad";
 }
 
-export default function ParkingDashboard({ view, videoPanel, exportId }) {
+export default function ParkingDashboard({ view, videoPanel, exportId, demo, onOverviewSelect, detailMode, setDetailMode, scrollToRecords }) {
   const k = view?.kpis || {};
   const series = view?.series || [];
   const slots = view?.slots || [];
@@ -35,9 +37,37 @@ export default function ParkingDashboard({ view, videoPanel, exportId }) {
   }));
   const rows = useMemo(() => [...records].reverse(), [records]);
   const recentPlates = useMemo(() => rows.filter((r) => r.plate).slice(0, 4), [rows]);
+  const recordsRef = useRef(null);
+
+  useEffect(() => {
+    if (scrollToRecords && detailMode && recordsRef.current) {
+      recordsRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [scrollToRecords, detailMode]);
+
+  const handleTileSelect = (tileId) => {
+    if (onOverviewSelect) onOverviewSelect(tileId);
+    setDetailMode(true);
+  };
+
+  if (!detailMode) {
+    return (
+      <div className="grid gap-4">
+        <Overview items={DEMO_PARKING_OVERVIEW} onSelect={handleTileSelect} />
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-4">
+      <button
+        className="flex items-center gap-2 text-[13.5px] font-medium text-[#2a78d6] hover:text-[#1a5ba0] w-fit"
+        onClick={() => setDetailMode(false)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 12L6 8l4-4"/></svg>
+        Back to Overview
+      </button>
+
       {/* ---- live view + KPIs */}
       <div className="grid gap-4 grid-cols-1 xl:grid-cols-12">
         <div className="xl:col-span-8 min-w-0">{videoPanel}</div>
@@ -130,7 +160,7 @@ export default function ParkingDashboard({ view, videoPanel, exportId }) {
       </div>
 
       {/* ---- records + events */}
-      <div className="grid gap-4 grid-cols-1 xl:grid-cols-12">
+      <div ref={recordsRef} className="grid gap-4 grid-cols-1 xl:grid-cols-12">
         <Card
           className="xl:col-span-8"
           title="Entry / exit records"

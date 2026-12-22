@@ -6,6 +6,8 @@ export const DEMO_VIDEOS = [
   { id: "s_e8ae9fb35d", name: "Service counter · staff and customers", sample: true, module: "employee", fps: 25, frames: 884, width: 2048, height: 1080, duration: 35.4, thumb: "/demo_thumb_service.jpg", annotated: "/demo_service.jpg" },
   { id: "s_6b162e7412", name: "Work floor · restricted area alerts", sample: true, module: "employee", fps: 59.94, frames: 4548, width: 1920, height: 1080, duration: 75.9, thumb: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg" },
   { id: "s_1473586a27", name: "Open-plan office · employee arrives", sample: true, module: "employee", fps: 25, frames: 685, width: 1366, height: 720, duration: 27.4, thumb: "/demo_thumb_contact.jpg", annotated: "/demo_manager.jpg" },
+  { id: "s_5e8cbeddea", name: "Phone call at desk · behaviour flags demo", sample: true, module: "employee", fps: 25, frames: 575, width: 1920, height: 1080, duration: 23.0, thumb: "/demo_thumb_service.jpg", annotated: "/demo_service.jpg" },
+  { id: "s_a8d8f20e49", name: "Head down at desk · sleeping employee", sample: true, module: "employee", fps: 30, frames: 300, width: 1920, height: 1080, duration: 10.0, thumb: "/demo_thumb_idle.jpg", annotated: "/demo_idle.jpg" },
   { id: "s_12f1b7ce77", name: "Karachi road · Pakistani number plates", sample: true, module: "parking", fps: 29.97, frames: 383, width: 1920, height: 1080, duration: 12.8, thumb: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg" },
   { id: "s_e7aadcb4c8", name: "Parking garage exit · ANPR and bay occupancy", sample: true, module: "parking", fps: 59.94, frames: 1098, width: 1920, height: 1080, duration: 18.3, thumb: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg" },
 ];
@@ -36,6 +38,13 @@ export const DEMO_VIEW = {
     activity_seconds: { sitting: 44.0, standing: 64.7, walking: 3.3, idle: 0.0 },
     active_pct: 92.4,
     breaks: 1,
+    flags_total: 3,
+    flag_types: [
+      { key: "phone_ear", label: "Phone at ear", count: 0, experimental: false },
+      { key: "phone_use", label: "Possible phone use", count: 1, experimental: true },
+      { key: "head_down", label: "Head down", count: 1, experimental: false },
+      { key: "hand_raised", label: "Hand raised", count: 1, experimental: true },
+    ],
   },
   series: Array.from({ length: 120 }, (_, i) => ({
     t: i * 0.3,
@@ -72,8 +81,60 @@ export const DEMO_VIEW = {
 };
 
 export const DEMO_OVERVIEW = [
-  { id: "demo_1", videoId: "s_901da9171c", name: "Office, two desks", frame: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg", people: 2, badge: "team recording" },
-  { id: "demo_2", videoId: "s_b67122794e", name: "Employee cabin 1", frame: "/demo_thumb_contact.jpg", annotated: "/demo_manager.jpg", people: 1, badge: "team recording" },
-  { id: "demo_3", videoId: "s_9479bc8bf2", name: "Employee cabin 2", frame: "/demo_thumb_manager.jpg", annotated: "/demo_idle.jpg", people: 1, badge: "team recording" },
-  { id: "demo_4", videoId: "s_6b162e7412", name: "Office desks", frame: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg", people: 5, badge: "public video" },
+  { id: "demo_1", videoId: "s_901da9171c", name: "Office, two desks", frame: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg", count: 2, countLabel: "people", badge: "team recording" },
+  { id: "demo_2", videoId: "s_b67122794e", name: "Employee cabin 1", frame: "/demo_thumb_contact.jpg", annotated: "/demo_manager.jpg", count: 1, countLabel: "people", badge: "team recording" },
+  { id: "demo_3", videoId: "s_9479bc8bf2", name: "Employee cabin 2", frame: "/demo_thumb_manager.jpg", annotated: "/demo_idle.jpg", count: 1, countLabel: "people", badge: "team recording" },
+  { id: "demo_4", videoId: "s_6b162e7412", name: "Office desks", frame: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg", count: 5, countLabel: "people", badge: "public video" },
+];
+
+export const DEMO_FLAGS = [
+  {
+    id: "f1",
+    start: 13,
+    end: 49,
+    person: "Person 2",
+    type: "Possible phone use",
+    experimental: true,
+    camera: "Office, two desks",
+  },
+  {
+    id: "f2",
+    start: 25,
+    end: 60,
+    person: "Person 1",
+    type: "Head down",
+    experimental: false,
+    camera: "Office, two desks",
+  },
+  {
+    id: "f3",
+    start: 5,
+    end: 18,
+    person: "Person 3",
+    type: "Phone at ear",
+    experimental: false,
+    camera: "Employee cabin 1",
+  },
+  {
+    id: "f4",
+    start: 42,
+    end: 58,
+    person: "Person 1",
+    type: "Hand raised",
+    experimental: true,
+    camera: "Office desks",
+  },
+];
+
+export const DEMO_FLAG_TYPES = [
+  { label: "Phone at ear", key: "phone_ear", count: 0 },
+  { label: "Possible phone use", key: "phone_use", count: 1, experimental: true },
+  { label: "Phone in hand", key: "phone_hand", count: 0 },
+  { label: "Head down", key: "head_down", count: 1 },
+  { label: "Hand raised", key: "hand_raised", count: 1, experimental: true },
+];
+
+export const DEMO_PARKING_OVERVIEW = [
+  { id: "park_1", videoId: "s_12f1b7ce77", name: "Karachi road", frame: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg", count: 3, countLabel: "vehicles", badge: "ANPR active" },
+  { id: "park_2", videoId: "s_e7aadcb4c8", name: "Parking garage exit", frame: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg", count: 2, countLabel: "vehicles", badge: "bay monitoring" },
 ];

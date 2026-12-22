@@ -24,9 +24,9 @@ computer - no internet connection and no installation are needed.
    (http://127.0.0.1:8000). Keep the console window open while presenting.
 5. To stop: close the console window.
 
-The very first start checks this computer's speed and selects the best AI
-settings (about 1 minute, shown as "Preparing AI models" in the top bar).
-Later starts are quick.
+The very first start checks this computer's speed and selects the most
+accurate AI model it can run in real time (about 1 minute, shown as
+"Preparing AI" in the top bar). Later starts are quick.
 
 If Windows shows "Windows protected your PC": click "More info" > "Run anyway".
 
@@ -50,7 +50,9 @@ A. Employee Activity Monitoring
      "Employee time"). Shows working, idle and away time, utilisation,
      breaks, work pattern and activity charts, timeline and activity log.
      Use the arrows (or Left / Right keys) to move between employees.
-   - Or choose a sample video in the list and press "Start" to analyse it live.
+   - Or choose a sample video in the list (or click a camera tile in the
+     Overview): it is analysed live and starts playing automatically.
+     Pause, skip back / forward and the slider are under the video.
 
 B. Parking Area Monitoring
    - Top tab: "Parking & ANPR".
@@ -59,7 +61,8 @@ B. Parking Area Monitoring
      entry / exit records with timestamps and snapshots, and slot occupancy.
 
 C. Live webcam (real-time detection)
-   - Choose "Webcam" (toolbar) and press "Start". Allow camera access.
+   - Choose "Webcam" (toolbar) and press the play button under the video.
+     Allow camera access.
    - Employee tab: sit, stand, walk in front of the camera; stay still for
      15 seconds to see "Idle". Draw a workstation with "Zones" to show
      presence / absence.
@@ -70,7 +73,8 @@ C. Live webcam (real-time detection)
 
 D. Your own video
    - "Upload" (MP4, AVI, MOV, MKV), then "Zones" to draw workstations,
-     parking slots or the gate line, then "Start".
+     parking slots or the gate line, then press the play button under the
+     video.
 
 E. Employee names
    - The names are demo names. Edit them with "Employees" in the toolbar
@@ -85,7 +89,9 @@ E. Employee names
 Employee Activity Monitoring
   - Person detection and tracking (persistent IDs)
   - Employee names linked to workstations, with a profile per employee
-  - Sitting, standing, walking and idle detection (body-pose based)
+  - Sitting, standing, walking and idle detection (body pose plus each
+    person's movement over time, so it also works when a desk or counter
+    hides the legs)
   - Workstation presence / absence with away durations and breaks
   - Restricted-area alerts, activity statistics, workstation timeline
 Parking Area Monitoring
@@ -115,7 +121,7 @@ Common
 - Browser did not open: open http://127.0.0.1:8000 manually (the console
   window shows the exact address if another port was used).
 - "Camera permission was denied": click the camera icon in the browser
-  address bar and allow the camera, then press Start again.
+  address bar and allow the camera, then press play again.
 - Webcam in use: close Teams / Zoom / Camera app and try again.
 - Antivirus blocks python.exe: allow it (it is the bundled Python runtime).
 - Logs: data\logs\app.log

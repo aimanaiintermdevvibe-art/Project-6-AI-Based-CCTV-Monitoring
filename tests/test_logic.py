@@ -149,6 +149,56 @@ def test_employee_activity_and_desk():
     assert emp["activity_seconds"]["idle"] > 0 and emp["activity_segments"] and emp["status_segments"]
 
 
+def _kpts_upper(x, y, H):
+    """Only the upper body is visible (legs and hips hidden by a desk or counter)."""
+    k = _kpts_standing(x, y, H)
+    k[11:, 2] = 0.0
+    return k
+
+
+def _desk_analyzer():
+    pz = zm.to_pixels({"workstations": [{"id": "d1", "name": "Desk 1",
+                                         "points": [[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]]}],
+                       "restricted": [], "slots": [], "gate": None}, 1000, 1000)
+    return EmployeeAnalyzer(pz, merged_settings({}), (1000, 1000))
+
+
+def test_hidden_legs_posture_uses_scene():
+    """Same upper-body view: seated at a workstation, standing at a counter elsewhere."""
+    ana = _desk_analyzer()
+    H = 400
+    for i in range(20):
+        t = i * 0.1
+        boxes = np.array([[120, 300, 280, 480], [670, 200, 830, 380]], np.float32)
+        ana.update(t, boxes, np.array([1, 2]), np.stack([_kpts_upper(200, 300, H), _kpts_upper(750, 200, H)]))
+    assert ana.tracks[1].posture == "sitting"
+    assert ana.tracks[2].posture == "standing"
+
+
+def test_rolling_chair_is_not_walking():
+    ana = _desk_analyzer()
+    for i in range(40):
+        t = i * 0.1
+        x = 200 + 40 * t
+        box = np.array([[x - 80, 300, x + 80, 480]], np.float32)
+        ana.update(t, box, np.array([1]), _kpts_upper(x, 300, 400)[None])
+        assert ana.tracks[1].posture == "sitting", f"t={t}"
+
+
+def test_standing_up_behind_desk():
+    ana = _desk_analyzer()
+    t = 0.0
+    for i in range(30):                    # seated
+        t = i * 0.1
+        ana.update(t, np.array([[120, 300, 280, 480]], np.float32), np.array([1]), _kpts_upper(200, 300, 400)[None])
+    assert ana.tracks[1].posture == "sitting"
+    for i in range(1, 16):                 # rises in place: head and shoulders go up, the desk hides the legs
+        t += 0.1
+        y = 300 - 120 * min(1.0, i / 5)
+        ana.update(t, np.array([[120, y, 280, 480]], np.float32), np.array([1]), _kpts_upper(200, y, 400)[None])
+    assert ana.tracks[1].posture == "standing"
+
+
 def test_identity_survives_tracker_id_swap():
     """A colleague stands behind a seated employee; the tracker swaps their IDs."""
     s = merged_settings({"present_after": 1})

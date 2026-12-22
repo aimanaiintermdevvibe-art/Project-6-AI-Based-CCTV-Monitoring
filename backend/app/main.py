@@ -91,6 +91,37 @@ def video_thumb(vid: str):
     return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/api/videos/{vid}/file")
+def video_file(vid: str):
+    meta = videos.get_video(vid)
+    if not meta:
+        raise HTTPException(404, "Video not found")
+    p = Path(meta["path"])
+    if not p.exists():
+        raise HTTPException(404, "Video file not found")
+    ext = p.suffix.lower().lstrip(".")
+    ct = {"mp4": "video/mp4", "avi": "video/x-msvideo", "mov": "video/quicktime",
+          "mkv": "video/x-matroska", "webm": "video/webm"}.get(ext, "video/mp4")
+    return FileResponse(p, media_type=ct)
+
+
+@app.get("/api/videos/{vid}/analyzed")
+def video_analyzed(vid: str):
+    """Serve the annotated output video from the most recent completed session for this source video."""
+    rows = get_db().list_sessions(200)
+    best = None
+    for r in rows:
+        if r.get("video_id") == vid and r.get("status") == "completed" and r.get("has_replay"):
+            if best is None or (r.get("finished_at") or 0) > (best.get("finished_at") or 0):
+                best = r
+    if not best:
+        raise HTTPException(404, "No analyzed video found — run analysis on this video first.")
+    path = playable_video(config.SESSIONS_DIR / best["id"])
+    if path is None:
+        raise HTTPException(404, "Analyzed video file missing.")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "no-cache"})
+
+
 @app.delete("/api/videos/{vid}")
 def delete_video(vid: str):
     if not videos.delete_video(vid):
@@ -353,6 +384,15 @@ async def ws_session(websocket: WebSocket, sid: str):
             msg = await websocket.receive()
             if msg.get("type") == "websocket.disconnect":
                 return
+            text = msg.get("text")
+            if text:
+                import json as _json
+                try:
+                    cmd = _json.loads(text)
+                    if cmd.get("type") == "seek" and isinstance(cmd.get("fraction"), (int, float)):
+                        sess.seek(float(cmd["fraction"]))
+                except Exception:
+                    pass
             data = msg.get("bytes")
             if data:
                 sess.push_input(data)

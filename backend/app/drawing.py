@@ -14,6 +14,7 @@ ORANGE, VIOLET, GREY = (52, 104, 235), (214, 80, 98), (193, 178, 167)
 ACT_COL = {"sitting": BLUE, "standing": AQUA, "walking": AMBER, "idle": RED}
 DESK_COL = {"present": BLUE, "away": GREY, "idle": RED, "unknown": GREY}
 VEH_COL = {"Car": BLUE, "Motorcycle": ORANGE, "Bus": AQUA, "Truck": AMBER, "Plate": VIOLET}
+FLAG_COL = (0, 180, 255)   # amber: behaviour flag labels
 DARK_TEXT = {AMBER, GREY}   # light fills take dark label text
 FREE, OCCUPIED = (12, 163, 12), (59, 59, 208)
 GATE = (255, 255, 255)
@@ -117,7 +118,12 @@ def draw_employee(img, people: list[dict], desks: list[dict], zones: PixelZones,
         cv2.rectangle(img, (x1, y1), (x2, y2), col, th + 1, cv2.LINE_AA)
         name = {"sitting": "Sitting", "standing": "Standing", "walking": "Walking", "idle": "Idle"}[p["activity"]]
         who = p.get("label") or f"Person {p['id']}"
-        label(img, f"{who} · {name}", x1, y1, col, (255, 255, 255) if p["activity"] != "walking" else (20, 20, 20))
+        h_lbl = label(img, f"{who} · {name}", x1, y1, col,
+                       (255, 255, 255) if p["activity"] != "walking" else (20, 20, 20))
+        flags = p.get("flags")
+        if flags:
+            flag_txt = " · ".join(flags)
+            label(img, flag_txt, x1, y1 - h_lbl, FLAG_COL, (20, 20, 20), above=True)
 
 
 def draw_parking(img, vehicles: list[dict], slots: list[dict], zones: PixelZones, flash=None, t=0.0):

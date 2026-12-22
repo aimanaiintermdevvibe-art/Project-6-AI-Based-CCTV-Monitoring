@@ -10,20 +10,19 @@ import SettingsModal from "./components/SettingsModal.jsx";
 import HistoryModal from "./components/HistoryModal.jsx";
 import EmployeesModal from "./components/EmployeesModal.jsx";
 import CameraWall from "./components/CameraWall.jsx";
+import BehaviourFlags from "./components/BehaviourFlags.jsx";
+import Sidebar from "./components/Sidebar.jsx";
 import { Toasts } from "./components/ui.jsx";
-import { DEMO_VIDEOS, DEMO_HEALTH, DEMO_VIEW, DEMO_OVERVIEW } from "./demoData.js";
+import { DEMO_VIDEOS, DEMO_HEALTH, DEMO_VIEW, DEMO_OVERVIEW, DEMO_PARKING_OVERVIEW } from "./demoData.js";
 import {
   IconCamera,
   IconCar,
   IconFilm,
   IconGrid,
   IconHistory,
-  IconPlay,
-  IconReplay,
   IconSettings,
   IconShield,
   IconSpinner,
-  IconStop,
   IconTrash,
   IconUpload,
   IconUsers,
@@ -68,6 +67,12 @@ export default function App() {
   const [health, setHealth] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [modal, setModal] = useState(null); // zones | settings | history
+  const [detailMode, setDetailMode] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
+  const [scrollToEvents, setScrollToEvents] = useState(0);
+  const [scrollToRecords, setScrollToRecords] = useState(0);
+  const [flagsMode, setFlagsMode] = useState(false);
+  const [selectedFlag, setSelectedFlag] = useState(null);
   const [zoneImage, setZoneImage] = useState(null);
   const [upload, setUpload] = useState(null); // progress 0..1
   const [busy, setBusy] = useState(false);
@@ -104,10 +109,13 @@ export default function App() {
   const [demoSession, setDemoSession] = useState(null);
   const demoTimerRef = useRef(null);
 
+  const pendingAutoStart = useRef(false);
+
   const onOverviewSelect = useCallback((tileId) => {
-    const tile = DEMO_OVERVIEW.find((t) => t.id === tileId);
-    if (!tile) return;
-    setSelected((s) => ({ ...s, employee: tile.videoId }));
+    const empTile = DEMO_OVERVIEW.find((t) => t.id === tileId);
+    if (empTile) { setSelected((s) => ({ ...s, employee: empTile.videoId })); pendingAutoStart.current = true; return; }
+    const parkTile = DEMO_PARKING_OVERVIEW.find((t) => t.id === tileId);
+    if (parkTile) { setSelected((s) => ({ ...s, parking: parkTile.videoId })); pendingAutoStart.current = true; }
   }, []);
 
   // ---------------------------------------------------------------- loading
@@ -159,13 +167,18 @@ export default function App() {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const moduleVideos = useMemo(
+    () => videos.filter((v) => !v.module || v.module === module),
+    [videos, module],
+  );
+
   const video = useMemo(() => {
-    const v = videos.find((x) => x.id === selected[module]);
+    const v = moduleVideos.find((x) => x.id === selected[module]);
     if (v) return v;
     return (
-      videos.find((x) => x.sample && x.module === module) || videos[0] || null
+      moduleVideos.find((x) => x.sample && x.module === module) || moduleVideos[0] || null
     );
-  }, [videos, selected, module]);
+  }, [moduleVideos, selected, module]);
 
   const startDemoSim = useCallback(() => {
     if (demoTimerRef.current) clearInterval(demoTimerRef.current);
@@ -266,6 +279,8 @@ export default function App() {
         setSource("file");
       }
       setSessionId(info.id);
+      setFlagsMode(false);
+      setDetailMode(true);
     } catch (e) {
       notify(e.message, "error");
     } finally {
@@ -292,6 +307,15 @@ export default function App() {
       setUpload(null);
     }
   };
+
+  useEffect(() => {
+    if (!pendingAutoStart.current) return;
+    pendingAutoStart.current = false;
+    if (video && source === "file") {
+      if (demo) { startDemoSim(); }
+      else { start(); }
+    }
+  }, [video?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const deleteVideo = async () => {
     if (!video || video.sample) return;
@@ -348,6 +372,21 @@ export default function App() {
     setHasFrame(false);
   };
 
+  const handleSidebarNav = (id) => {
+    if (id !== "flags") { setFlagsMode(false); setSelectedFlag(null); }
+    switch (id) {
+      case "overview": setDetailMode(false); break;
+      case "live": setDetailMode(true); break;
+      case "employees": setModal("employees"); break;
+      case "records": setDetailMode(true); setScrollToRecords((n) => n + 1); break;
+      case "zones": openZones(); break;
+      case "flags": setFlagsMode(true); setSelectedFlag(null); setDetailMode(true); break;
+      case "events": setDetailMode(true); setScrollToEvents((n) => n + 1); break;
+      case "history": setModal("history"); break;
+      case "settings": setModal("settings"); break;
+    }
+  };
+
   // ---------------------------------------------------------------- render
   const exportId = session ? session.replay_of || session.id : null;
   const effectiveSession = demo ? demoSession : session;
@@ -358,6 +397,29 @@ export default function App() {
   const modelErrors = health?.models
     ? Object.values(health.models.errors || {})
     : [];
+
+  const handleSeek = useCallback((fraction) => {
+    const f = Math.max(0, Math.min(1, fraction));
+    if (demo) {
+      setDemoSession((s) => s ? { ...s, progress: f } : s);
+      return;
+    }
+    if (session && live.sendCommand) {
+      live.sendCommand({ type: "seek", fraction: f });
+    }
+  }, [demo, session, live.sendCommand]);
+
+  const handlePlayPause = useCallback(() => {
+    if (effectiveIsActive) {
+      stop();
+    } else if (source === "webcam") {
+      start();
+    } else if (effectiveSession && !effectiveIsActive && effectiveSession.status !== "error") {
+      demo ? startDemoSim() : replay(session.replay_of || session.id);
+    } else {
+      start();
+    }
+  }, [effectiveIsActive, effectiveSession, demo, session, source]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const videoPanel = (
     <VideoPanel
@@ -371,6 +433,9 @@ export default function App() {
       title={source === "webcam" ? "Webcam" : video?.name}
       demo={demo}
       demoFrame={demo && video ? video.annotated : null}
+      onPlayPause={handlePlayPause}
+      onSeek={handleSeek}
+      isPlaying={effectiveIsActive}
     />
   );
 
@@ -478,17 +543,19 @@ export default function App() {
                 <select
                   className="input min-w-[260px] max-w-[360px]"
                   value={video ? video.id : ""}
-                  disabled={isActive}
                   onChange={(e) => {
+                    if (demo && demoSession && ACTIVE.includes(demoSession.status)) stopDemoSim();
                     setSelected((s) => ({ ...s, [module]: e.target.value }));
                     setSessionId(null);
                     setHasFrame(false);
+                    if (module !== "wall") setDetailMode(true);
+                    pendingAutoStart.current = true;
                   }}
                 >
-                  {!videos.length && <option value="">No videos yet</option>}
-                  {videos.some((v) => v.sample) && (
+                  {!moduleVideos.length && <option value="">No videos yet</option>}
+                  {moduleVideos.some((v) => v.sample) && (
                     <optgroup label="Sample videos">
-                      {videos
+                      {moduleVideos
                         .filter((v) => v.sample)
                         .map((v) => (
                           <option key={v.id} value={v.id}>
@@ -497,9 +564,9 @@ export default function App() {
                         ))}
                     </optgroup>
                   )}
-                  {videos.some((v) => !v.sample) && (
+                  {moduleVideos.some((v) => !v.sample) && (
                     <optgroup label="Uploaded videos">
-                      {videos
+                      {moduleVideos
                         .filter((v) => !v.sample)
                         .map((v) => (
                           <option key={v.id} value={v.id}>
@@ -573,58 +640,61 @@ export default function App() {
             >
               <IconHistory size={15} /> History
             </button>
-            <div className="ml-auto flex items-center gap-2">
-              {effectiveSession && !effectiveIsActive && effectiveSession.status !== "error" && (
-                <button
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => demo ? startDemoSim() : replay(session.replay_of || session.id)}
-                >
-                  <IconReplay size={15} /> Replay
-                </button>
-              )}
-              {effectiveIsActive ? (
-                <button
-                  className="btn btn-danger min-w-[104px] justify-center"
-                  onClick={stop}
-                >
-                  <IconStop size={13} /> Stop
-                </button>
-              ) : (
-                <button
-                  className="btn btn-primary min-w-[104px] justify-center"
-                  onClick={start}
-                  disabled={busy || (source === "file" && !video)}
-                >
-                  {busy ? <IconSpinner size={14} /> : <IconPlay size={13} />}{" "}
-                  Start
-                </button>
-              )}
-            </div>
           </div>
         </div>
       )}
 
       {/* ------------------------------------------------ dashboard */}
-      <main className="flex-1 w-full max-w-[1680px] mx-auto p-5">
-        {module === "wall" ? (
-          <CameraWall onOpen={replay} notify={notify} />
-        ) : sessionModule === "employee" ? (
-          <EmployeeDashboard
-            view={demo ? DEMO_VIEW : view}
-            videoPanel={videoPanel}
-            exportId={exportId}
-            demo={demo}
-            onOverviewSelect={onOverviewSelect}
-          />
-        ) : (
-          <ParkingDashboard
-            view={view}
-            videoPanel={videoPanel}
-            exportId={exportId}
+      <div className="flex-1 flex w-full max-w-[1680px] mx-auto">
+        {module !== "wall" && (
+          <Sidebar
+            expanded={sidebarOpen}
+            onToggle={() => setSidebarOpen((o) => !o)}
+            activeId={flagsMode ? "flags" : detailMode ? "live" : "overview"}
+            onNavigate={handleSidebarNav}
+            module={sessionModule}
           />
         )}
-      </main>
+        <main className="flex-1 min-w-0 p-5">
+          {module === "wall" ? (
+            <CameraWall onOpen={replay} notify={notify} />
+          ) : flagsMode ? (
+            <BehaviourFlags
+              view={demo ? DEMO_VIEW : view}
+              videoPanel={videoPanel}
+              cameraName={video?.name || null}
+              selectedFlag={selectedFlag}
+              onSelectFlag={setSelectedFlag}
+              onBack={() => {
+                if (selectedFlag) { setSelectedFlag(null); }
+                else { setFlagsMode(false); setDetailMode(false); }
+              }}
+            />
+          ) : sessionModule === "employee" ? (
+            <EmployeeDashboard
+              view={demo ? DEMO_VIEW : view}
+              videoPanel={videoPanel}
+              exportId={exportId}
+              demo={demo}
+              onOverviewSelect={onOverviewSelect}
+              detailMode={detailMode}
+              setDetailMode={setDetailMode}
+              scrollToEvents={scrollToEvents}
+            />
+          ) : (
+            <ParkingDashboard
+              view={view}
+              videoPanel={videoPanel}
+              exportId={exportId}
+              demo={demo}
+              onOverviewSelect={onOverviewSelect}
+              detailMode={detailMode}
+              setDetailMode={setDetailMode}
+              scrollToRecords={scrollToRecords}
+            />
+          )}
+        </main>
+      </div>
 
       {modal === "zones" && (
         <ZoneEditor
