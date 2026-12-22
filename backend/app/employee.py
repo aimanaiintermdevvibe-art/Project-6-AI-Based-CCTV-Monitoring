@@ -107,6 +107,17 @@ SEAT_MATCH = 0.35      # box distance (in box heights) that counts as "in the us
 SEAT_LEFT = 0.50       # box distance at which the named person has clearly left the seat
 SEAT_MEMORY = 20.0     # seconds after the employee was last seen during which only the seat gives the name
 
+# reaction times (seconds of video): shorter reacts sooner, longer flickers less
+POSTURE_WINDOW = 0.8   # recent evidence considered for a sitting / standing change
+POSTURE_HOLD = 0.1     # the new posture must be seen for at least this long
+POSTURE_SHARE = 0.4    # ... in at least this share of the recent frames
+RISE_GAP = 1.0         # standing up / sitting down: compare with the position this long ago
+RISE_NOW = 0.3         # ... using the last this-many seconds
+SPEED_SPAN = (0.8, 1.3)  # walking speed: movement since this long ago
+WALK_START = 0.15      # fast enough for this long -> walking
+WALK_STOP = 0.15       # slow enough for this long -> no longer walking
+# (tuned on the labelled demo frames: shorter measuring windows than RISE_GAP / SPEED_SPAN cost accuracy)
+
 
 def _seat_dist(box, seat) -> float:
     """Distance between a box and a learned seat position, in seat box heights (+ size change)."""
@@ -219,8 +230,8 @@ class EmployeeAnalyzer:
         """
         if tr.body is None:
             return None
-        now = [g for g in tr.geo if t - g[0] <= 0.3]
-        ref = [g for g in tr.geo if max(tr.body_since + 0.3, t - 6.0) <= g[0] <= t - 1.0]
+        now = [g for g in tr.geo if t - g[0] <= RISE_NOW]
+        ref = [g for g in tr.geo if max(tr.body_since + 0.3, t - 6.0) <= g[0] <= t - RISE_GAP]
         if len(now) < 2 or len(ref) < 3:
             return None
         med = lambda rows, i: float(np.median([r[i] for r in rows]))  # noqa: E731
@@ -294,9 +305,9 @@ class EmployeeAnalyzer:
         if tr.scale <= 0:
             return 0.0
         now = [g for g in tr.geo if t - g[0] <= 0.3]
-        old = [g for g in tr.geo if 0.8 <= t - g[0] <= 1.3]
+        old = [g for g in tr.geo if SPEED_SPAN[0] <= t - g[0] <= SPEED_SPAN[1]]
         if not old:
-            old = [g for g in tr.geo if t - g[0] >= 0.4][:3]
+            old = [g for g in tr.geo if t - g[0] >= min(0.4, SPEED_SPAN[0])][:3]
         if not now or not old:
             return tr.speed
         dt = float(np.mean([g[0] for g in now]) - np.mean([g[0] for g in old]))
@@ -435,12 +446,12 @@ class EmployeeAnalyzer:
             if tr.body is None:
                 tr.body, tr.body_since = ev or self._prior(box, at_desk, t), t
             tr.raw.append((t, ev))
-            window = [(tt, e) for (tt, e) in tr.raw if t - tt <= 0.8]
+            window = [(tt, e) for (tt, e) in tr.raw if t - tt <= POSTURE_WINDOW]
             recent = [(tt, e) for (tt, e) in window if e is not None]
             other = [(tt, e) for (tt, e) in recent if e != tr.body]
             thr = self.s["walk_speed"] * (1.5 if at_desk and tr.body == "sitting" else 1.0)
             striding = tr.posture == "walking" and tr.speed >= thr   # legs often look bent mid-stride
-            if (other and t - other[0][0] >= 0.2 and len(other) >= max(3, 0.4 * len(window))
+            if (other and t - other[0][0] >= POSTURE_HOLD and len(other) >= max(2, POSTURE_SHARE * len(window))
                     and len(other) >= 0.6 * len(recent) and not striding):
                 tr.body, tr.body_since = other[-1][1], t
 
@@ -448,7 +459,7 @@ class EmployeeAnalyzer:
             if tr.posture != "walking":
                 if tr.speed > thr and (ev != "sitting" or tr.speed > 1.5 * thr):
                     tr.move_since = t if tr.move_since is None else tr.move_since
-                    if t - tr.move_since >= 0.3:
+                    if t - tr.move_since >= WALK_START:
                         tr.posture, tr.posture_since = "walking", t
                         tr.body, tr.body_since = "standing", t
                         tr.stop_since = None
@@ -459,7 +470,7 @@ class EmployeeAnalyzer:
                 tr.move_since = tr.stop_since = None
             elif tr.speed < 0.6 * thr:
                 tr.stop_since = t if tr.stop_since is None else tr.stop_since
-                if t - tr.stop_since >= 0.3:
+                if t - tr.stop_since >= WALK_STOP:
                     tr.posture, tr.posture_since = tr.body, t
                     tr.move_since = None
             else:

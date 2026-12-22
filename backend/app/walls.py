@@ -1,7 +1,8 @@
 """Camera wall: compact per-frame data so saved sessions can play side by side in the browser.
 
 Each line of a session's states.jsonl belongs to the same frame of its result video,
-so the browser maps video time -> frame index -> these columns.
+so the browser maps video time -> frame index (by the frame times in column "t",
+which can be unevenly spaced when a slow PC skipped frames) -> these columns.
 """
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import json
 from pathlib import Path
 
 WALL_NAME = "wall.json"
-VERSION = 2
+VERSION = 3
 
 
 def wall_data(session_dir: Path, row: dict) -> dict | None:
@@ -34,7 +35,8 @@ def wall_data(session_dir: Path, row: dict) -> dict | None:
 
 def _build(states: Path, row: dict) -> dict:
     module = row.get("module") or "employee"
-    cols: dict[str, list] = {"c": []}
+    cols: dict[str, list] = {"c": [], "t": []}
+    t_first = None
     if module == "employee":
         cols.update({"p": [], "dp": [], "i": [], "w": [], "a": []})
     else:
@@ -51,6 +53,9 @@ def _build(states: Path, row: dict) -> dict:
                 continue
             k = m.get("kpis") or {}
             cols["c"].append(m.get("clock", ""))
+            t = float(m.get("t") or 0.0)
+            t_first = t if t_first is None else t_first
+            cols["t"].append(round(t - t_first, 3))
             if module == "employee":
                 counts = k.get("counts") or {}
                 desks_total = k.get("desks_total") or desks_total

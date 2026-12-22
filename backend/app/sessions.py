@@ -410,6 +410,7 @@ class Session:
 
             wall_start = time.time()
             t_first = None
+            t_done = -1e9          # video time of the last analysed frame
             proc_time_ema = None
             mem_failures = 0
             frame_idx = -1
@@ -429,6 +430,7 @@ class Session:
                                 t_first = 0.0
                             t_target = max(0.0, target / src_fps - t_first)
                             wall_start = time.time() - t_target
+                            t_done = -1e9
                             if total:
                                 self.progress = min(1.0, target / total)
                             self._restart_run(run, db)
@@ -442,13 +444,18 @@ class Session:
                     if t_first is None:
                         t_first = t
                     t = max(0.0, t - t_first)   # some files start at a non-zero timestamp
+                    if total:
+                        self.progress = min(1.0, (frame_idx + 1) / total)
                     if s.get("realtime", True):
                         delay = (wall_start + t) - time.time()
+                        # a slow PC skips frames to stay in step with the video instead of
+                        # playing it in slow motion (at least one frame per second is analysed)
+                        if delay < -1.5 / eff_fps and t - t_done < 1.0:
+                            continue
                         while delay > 0 and not self.stop_event.is_set():
                             time.sleep(min(delay, 0.05))
                             delay = (wall_start + t) - time.time()
-                    if total:
-                        self.progress = min(1.0, (frame_idx + 1) / total)
+                    t_done = t
                 else:
                     if not self.input_event.wait(0.5):
                         if time.time() - self.last_input > 20:
@@ -688,7 +695,7 @@ class Session:
         self._publish(msg, jpg)
 
         # ---------------- replay recording
-        run.writer.write(vis)
+        run.writer.write(vis, t)
         run.states.write(dumps(msg) + "\n")
         run.n_out += 1
 
@@ -741,7 +748,8 @@ class Session:
                 if seek is not None:
                     # jump: show the dashboard as it was at that moment, then continue from there
                     i = min(total - 1, int(seek * total))
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+                    # by time: result videos of slow PCs have uneven frame spacing
+                    cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, (line_t(i) - t0) * 1000.0))
                     self._reset_store()
                     for line in lines[:i]:
                         self._apply_to_store(json.loads(line))

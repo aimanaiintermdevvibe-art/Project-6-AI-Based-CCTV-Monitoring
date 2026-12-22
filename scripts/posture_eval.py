@@ -89,8 +89,10 @@ def record(vid: str, settings: dict) -> dict:
     return {"frames": frames, "size": (s.width, s.height)}
 
 
-def replay(vid: str, rec: dict, settings: dict) -> list:
-    """Feed cached detections through a fresh EmployeeAnalyzer (current code)."""
+def replay(vid: str, rec: dict, settings: dict, stride: int = 1) -> list:
+    """Feed cached detections through a fresh EmployeeAnalyzer (current code).
+
+    stride > 1 uses only every n-th frame, like a slow PC that has to skip frames."""
     pw, ph = rec["size"]
     zones_cfg = zones_mod.load(vid)
     pz = zones_mod.to_pixels(zones_cfg, pw, ph)
@@ -100,7 +102,7 @@ def replay(vid: str, rec: dict, settings: dict) -> list:
     W = int(video_meta(vid).get("width") or pw)
     scale = W / pw
     log = []
-    for t, xyxy, ids, kpts in rec["frames"]:
+    for t, xyxy, ids, kpts in rec["frames"][::stride]:
         ana.update(t, xyxy, ids, kpts)
         rows = []
         for i, tid in enumerate(ids.tolist()):
@@ -123,6 +125,8 @@ def main():
     ap.add_argument("--set", nargs="*", default=[])
     ap.add_argument("--errors", action="store_true")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--stride", type=int, default=1, help="use every n-th frame (simulates a slower PC)")
+    ap.add_argument("--shift", type=float, default=0.0, help="compare labels this many seconds later (lag test)")
     a = ap.parse_args()
 
     gt = json.loads(GT_PATH.read_text(encoding="utf-8"))
@@ -145,6 +149,7 @@ def main():
     conf = Counter()
     per_vid = {}
     errors = []
+    flicker = [0, 0.0]      # label changes, person-seconds
     t0 = time.time()
     tag = f"{Path(a.model).stem}_{settings['analysis_fps']:g}"
     for vid in vids:
@@ -159,7 +164,20 @@ def main():
             rec = record(vid, settings)
             if cf:
                 cf.write_bytes(pickle.dumps(rec))
-        log = replay(vid, rec, settings)
+        log = replay(vid, rec, settings, a.stride)
+        # stability: label changes per person-minute (people seen at least 3 s)
+        last, seen_t, changes = {}, defaultdict(float), 0
+        prev_t = None
+        for t, rows in log:
+            dt = 0.0 if prev_t is None else min(1.0, t - prev_t)
+            prev_t = t
+            for r in rows:
+                seen_t[r["id"]] += dt
+                if r["id"] in last and last[r["id"]] != r["posture"]:
+                    changes += 1
+                last[r["id"]] = r["posture"]
+        flicker[0] += changes
+        flicker[1] += sum(v for v in seen_t.values() if v >= 3.0)
         times = np.array([t for t, _ in log])
         ok = n = miss = 0
         for g in by_vid[vid]:
@@ -174,6 +192,11 @@ def main():
                 conf[(g["label"], "missed")] += 1
                 errors.append((vid, g["t"], g.get("idx"), g["label"], "missed", None))
                 continue
+            if a.shift:
+                # the same person's label a little later (how late do labels follow?)
+                k = int(np.argmin(np.abs(times - (g["t"] + a.shift))))
+                later = next((r for r in log[k][1] if r["id"] == best["id"]), None)
+                best = later or best
             pred = best["posture"]
             good = pred == g["label"] or (g["label"] == "upright" and pred in ("standing", "walking"))
             ok += good
@@ -187,7 +210,8 @@ def main():
     tot_n = sum(v[1] for v in per_vid.values())
     tot_miss = sum(v[2] for v in per_vid.values())
     print(f"TOTAL {tot_ok}/{tot_n} = {100 * tot_ok / max(1, tot_n):.1f}%  (missed people: {tot_miss})"
-          f"  [{tag}, {time.time() - t0:.0f}s]")
+          f"  label changes/person-min: {60 * flicker[0] / max(1.0, flicker[1]):.2f}"
+          f"  [{tag}, stride {a.stride}, {time.time() - t0:.0f}s]")
     labels = ["sitting", "standing", "walking", "upright"]
     preds = ["sitting", "standing", "walking", "missed"]
     print("gt \\ pred   " + "".join(f"{p:>10}" for p in preds))

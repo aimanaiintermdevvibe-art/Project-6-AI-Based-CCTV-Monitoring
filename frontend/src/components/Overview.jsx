@@ -1,10 +1,40 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "./ui.jsx";
 import { IconCar, IconUsers } from "./Icons.jsx";
 import { DEMO_OVERVIEW } from "../demoData.js";
-import { videoAnalyzedUrl, videoFileUrl } from "../api.js";
+import { api, videoAnalyzedUrl, videoFileUrl } from "../api.js";
 
-function OverviewTile({ item, selected, onSelect }) {
+// counts of the latest completed analysis of each video (the one its tile plays)
+function useRecordedCounts() {
+  const [counts, setCounts] = useState({});
+  useEffect(() => {
+    let off = false;
+    api
+      .sessions()
+      .then((rows) => {
+        const newest = {};
+        for (const r of rows) {
+          if (r.status !== "completed" || !r.has_replay || !r.video_id || !r.summary) continue;
+          if (!newest[r.video_id] || (r.finished_at || 0) > (newest[r.video_id].finished_at || 0)) newest[r.video_id] = r;
+        }
+        const c = {};
+        for (const [vid, r] of Object.entries(newest)) {
+          const k = r.summary.kpis || {};
+          c[vid] = r.module === "parking"
+            ? Object.values(k.types || {}).reduce((a, b) => a + b, 0)
+            : k.peak_people;
+        }
+        if (!off) setCounts(c);
+      })
+      .catch(() => {});   // demo mode without a server: the built-in counts stay
+    return () => {
+      off = true;
+    };
+  }, []);
+  return counts;
+}
+
+function OverviewTile({ item, selected, onSelect, recorded }) {
   const [hovered, setHovered] = useState(false);
   const [src, setSrc] = useState("analyzed");
   const videoRef = useRef(null);
@@ -18,9 +48,12 @@ function OverviewTile({ item, selected, onSelect }) {
     ? videoAnalyzedUrl(item.videoId)
     : videoFileUrl(item.videoId);
 
-  const count = item.count ?? item.people ?? 0;
+  const count = recorded ?? item.count ?? item.people ?? 0;
   const label = item.countLabel || "people";
   const CountIcon = label === "vehicles" ? IconCar : IconUsers;
+  const countText = label === "vehicles"
+    ? `${count} ${count === 1 ? "vehicle" : "vehicles"}`
+    : `up to ${count} ${count === 1 ? "person" : "people"} at once`;
 
   return (
     <button
@@ -72,11 +105,9 @@ function OverviewTile({ item, selected, onSelect }) {
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-[12.5px] text-[#2a78d6]">
-          <span className="text-muted">In view:</span>
+          <span className="text-muted">Seen:</span>
           <CountIcon size={13} />
-          <span className="font-semibold">
-            {count} {count === 1 ? label.replace(/s$/, "") : label} detected
-          </span>
+          <span className="font-semibold">{countText}</span>
         </div>
       </div>
     </button>
@@ -86,6 +117,7 @@ function OverviewTile({ item, selected, onSelect }) {
 export default function Overview({ items, onSelect }) {
   const data = items || DEMO_OVERVIEW;
   const [selectedId, setSelectedId] = useState(null);
+  const recorded = useRecordedCounts();
 
   const handleSelect = (id) => {
     setSelectedId(id);
@@ -104,6 +136,7 @@ export default function Overview({ items, onSelect }) {
             item={item}
             selected={selectedId === item.id}
             onSelect={handleSelect}
+            recorded={recorded[item.videoId]}
           />
         ))}
       </div>

@@ -14,27 +14,37 @@ log = logging.getLogger("cctv")
 WEB_NAME = "annotated_web.mp4"     # browser-playable copy of an older (MPEG-4 part 2) result video
 
 
-class VideoOut:
-    """Write BGR frames to an MP4 file at a constant frame rate.
+MS = Fraction(1, 1000)
 
-    Uses libx264 through PyAV so the file can be played directly by the
-    dashboard's camera wall; falls back to OpenCV's MPEG-4 writer.
+
+class VideoOut:
+    """Write BGR frames to an MP4 file.
+
+    Frames carry their own time (milliseconds), so a slow computer that has to
+    skip frames still produces a video with the right timing. Uses libx264
+    through PyAV so the file plays directly in the dashboard's camera wall;
+    falls back to OpenCV's MPEG-4 writer (constant frame rate).
     """
 
     def __init__(self, path: Path, fps: float, width: int, height: int):
         self.path = Path(path)
         self.w, self.h = width - width % 2, height - height % 2   # H.264 / yuv420p needs even sizes
         self.n = 0
+        self.fps = fps if fps > 0 else 10.0
+        self._t0: float | None = None
+        self._last_ms = -1
         self._av = None
         self._cv = None
         try:
             import av
 
-            rate = Fraction(fps).limit_denominator(1000) if fps > 0 else Fraction(10, 1)
+            rate = Fraction(self.fps).limit_denominator(1000)
             self._av = av.open(str(self.path), "w", format="mp4", options={"movflags": "+faststart"})
             st = self._av.add_stream("libx264", rate=rate)
             st.codec_context.width, st.codec_context.height = self.w, self.h
             st.codec_context.pix_fmt = "yuv420p"
+            st.codec_context.time_base = MS
+            st.time_base = MS
             st.codec_context.options = {"preset": "veryfast", "crf": "25"}
             self._st = st
             self._av_mod = av
@@ -49,12 +59,20 @@ class VideoOut:
             self._cv = cv2.VideoWriter(str(self.path), cv2.VideoWriter_fourcc(*"mp4v"), max(1.0, fps),
                                        (self.w, self.h))
 
-    def write(self, bgr: np.ndarray) -> None:
+    def write(self, bgr: np.ndarray, t: float | None = None) -> None:
+        """t: time of the frame in seconds (None: evenly spaced at the frame rate)."""
         img = bgr[: self.h, : self.w]
         if self._av is not None:
+            if t is None:
+                t = self.n / self.fps
+            if self._t0 is None:
+                self._t0 = t
+            ms = max(self._last_ms + 1, int(round((t - self._t0) * 1000)))
+            self._last_ms = ms
             frame = self._av_mod.VideoFrame.from_ndarray(np.ascontiguousarray(img), format="bgr24")
             frame = frame.reformat(format="yuv420p")
-            frame.pts = self.n
+            frame.pts = ms
+            frame.time_base = MS
             for pkt in self._st.encode(frame):
                 self._av.mux(pkt)
         else:

@@ -1,15 +1,15 @@
 export const DEMO_VIDEOS = [
-  { id: "s_901da9171c", name: "Bank branch · customer service desks", sample: true, module: "employee", fps: 25, frames: 855, width: 1280, height: 720, duration: 34.2, thumb: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg" },
-  { id: "s_b67122794e", name: "Contact centre · 6 workstations", sample: true, module: "employee", fps: 25, frames: 497, width: 1280, height: 720, duration: 19.9, thumb: "/demo_thumb_contact.jpg", annotated: "/demo_manager.jpg" },
-  { id: "s_9479bc8bf2", name: "Manager's office · steps away and returns", sample: true, module: "employee", fps: 25, frames: 871, width: 1280, height: 720, duration: 34.8, thumb: "/demo_thumb_manager.jpg", annotated: "/demo_idle.jpg" },
-  { id: "s_899a400359", name: "Office · employee idle at desk", sample: true, module: "employee", fps: 25, frames: 1619, width: 1366, height: 720, duration: 64.8, thumb: "/demo_thumb_idle.jpg", annotated: "/demo_idle.jpg" },
-  { id: "s_e8ae9fb35d", name: "Service counter · staff and customers", sample: true, module: "employee", fps: 25, frames: 884, width: 2048, height: 1080, duration: 35.4, thumb: "/demo_thumb_service.jpg", annotated: "/demo_service.jpg" },
-  { id: "s_6b162e7412", name: "Work floor · restricted area alerts", sample: true, module: "employee", fps: 59.94, frames: 4548, width: 1920, height: 1080, duration: 75.9, thumb: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg" },
-  { id: "s_1473586a27", name: "Open-plan office · employee arrives", sample: true, module: "employee", fps: 25, frames: 685, width: 1366, height: 720, duration: 27.4, thumb: "/demo_thumb_contact.jpg", annotated: "/demo_manager.jpg" },
-  { id: "s_5e8cbeddea", name: "Phone call at desk · behaviour flags demo", sample: true, module: "employee", fps: 25, frames: 575, width: 1920, height: 1080, duration: 23.0, thumb: "/demo_thumb_service.jpg", annotated: "/demo_service.jpg" },
-  { id: "s_a8d8f20e49", name: "Head down at desk · sleeping employee", sample: true, module: "employee", fps: 30, frames: 300, width: 1920, height: 1080, duration: 10.0, thumb: "/demo_thumb_idle.jpg", annotated: "/demo_idle.jpg" },
-  { id: "s_12f1b7ce77", name: "Karachi road · Pakistani number plates", sample: true, module: "parking", fps: 29.97, frames: 383, width: 1920, height: 1080, duration: 12.8, thumb: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg" },
-  { id: "s_e7aadcb4c8", name: "Parking garage exit · ANPR and bay occupancy", sample: true, module: "parking", fps: 59.94, frames: 1098, width: 1920, height: 1080, duration: 18.3, thumb: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg" },
+  { id: "s_901da9171c", name: "Bank branch · customer service desks", sample: true, module: "employee", fps: 25, frames: 855, width: 1280, height: 720, duration: 34.2, thumb: "/samples/s_901da9171c.jpg", annotated: "/samples/s_901da9171c_ai.jpg" },
+  { id: "s_b67122794e", name: "Contact centre · 6 workstations", sample: true, module: "employee", fps: 25, frames: 497, width: 1280, height: 720, duration: 19.9, thumb: "/samples/s_b67122794e.jpg", annotated: "/samples/s_b67122794e_ai.jpg" },
+  { id: "s_9479bc8bf2", name: "Manager's office · steps away and returns", sample: true, module: "employee", fps: 25, frames: 871, width: 1280, height: 720, duration: 34.8, thumb: "/samples/s_9479bc8bf2.jpg", annotated: "/samples/s_9479bc8bf2_ai.jpg" },
+  { id: "s_899a400359", name: "Office · employee idle at desk", sample: true, module: "employee", fps: 25, frames: 1619, width: 1366, height: 720, duration: 64.8, thumb: "/samples/s_899a400359.jpg", annotated: "/samples/s_899a400359_ai.jpg" },
+  { id: "s_e8ae9fb35d", name: "Service counter · staff and customers", sample: true, module: "employee", fps: 25, frames: 884, width: 2048, height: 1080, duration: 35.4, thumb: "/samples/s_e8ae9fb35d.jpg", annotated: "/samples/s_e8ae9fb35d_ai.jpg" },
+  { id: "s_6b162e7412", name: "Work floor · restricted area alerts", sample: true, module: "employee", fps: 59.94, frames: 4548, width: 1920, height: 1080, duration: 75.9, thumb: "/samples/s_6b162e7412.jpg", annotated: "/samples/s_6b162e7412_ai.jpg" },
+  { id: "s_1473586a27", name: "Open-plan office · employee arrives", sample: true, module: "employee", fps: 25, frames: 685, width: 1366, height: 720, duration: 27.4, thumb: "/samples/s_1473586a27.jpg", annotated: "/samples/s_1473586a27_ai.jpg" },
+  { id: "s_5e8cbeddea", name: "Phone call at desk · behaviour flags demo", sample: true, module: "employee", fps: 25, frames: 575, width: 1920, height: 1080, duration: 23.0, thumb: "/samples/s_5e8cbeddea.jpg", annotated: "/samples/s_5e8cbeddea_ai.jpg" },
+  { id: "s_a8d8f20e49", name: "Head down at desk · sleeping employee", sample: true, module: "employee", fps: 30, frames: 300, width: 1920, height: 1080, duration: 10.0, thumb: "/samples/s_a8d8f20e49.jpg", annotated: "/samples/s_a8d8f20e49_ai.jpg" },
+  { id: "s_12f1b7ce77", name: "Karachi road · Pakistani number plates", sample: true, module: "parking", fps: 29.97, frames: 383, width: 1920, height: 1080, duration: 12.8, thumb: "/samples/s_12f1b7ce77.jpg", annotated: "/samples/s_12f1b7ce77_ai.jpg" },
+  { id: "s_e7aadcb4c8", name: "Parking garage exit · ANPR and bay occupancy", sample: true, module: "parking", fps: 59.94, frames: 1098, width: 1920, height: 1080, duration: 18.3, thumb: "/samples/s_e7aadcb4c8.jpg", annotated: "/samples/s_e7aadcb4c8_ai.jpg" },
 ];
 
 export const DEMO_HEALTH = {
@@ -81,10 +81,10 @@ export const DEMO_VIEW = {
 };
 
 export const DEMO_OVERVIEW = [
-  { id: "demo_1", videoId: "s_901da9171c", name: "Office, two desks", frame: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg", count: 2, countLabel: "people", badge: "team recording" },
-  { id: "demo_2", videoId: "s_b67122794e", name: "Employee cabin 1", frame: "/demo_thumb_contact.jpg", annotated: "/demo_manager.jpg", count: 1, countLabel: "people", badge: "team recording" },
-  { id: "demo_3", videoId: "s_9479bc8bf2", name: "Employee cabin 2", frame: "/demo_thumb_manager.jpg", annotated: "/demo_idle.jpg", count: 1, countLabel: "people", badge: "team recording" },
-  { id: "demo_4", videoId: "s_6b162e7412", name: "Office desks", frame: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg", count: 5, countLabel: "people", badge: "public video" },
+  { id: "demo_1", videoId: "s_901da9171c", name: "Office, two desks", frame: "/samples/s_901da9171c.jpg", annotated: "/samples/s_901da9171c_ai.jpg", count: 2, countLabel: "people", badge: "team recording" },
+  { id: "demo_2", videoId: "s_b67122794e", name: "Employee cabin 1", frame: "/samples/s_b67122794e.jpg", annotated: "/samples/s_b67122794e_ai.jpg", count: 6, countLabel: "people", badge: "team recording" },
+  { id: "demo_3", videoId: "s_9479bc8bf2", name: "Employee cabin 2", frame: "/samples/s_9479bc8bf2.jpg", annotated: "/samples/s_9479bc8bf2_ai.jpg", count: 1, countLabel: "people", badge: "team recording" },
+  { id: "demo_4", videoId: "s_6b162e7412", name: "Office desks", frame: "/samples/s_6b162e7412.jpg", annotated: "/samples/s_6b162e7412_ai.jpg", count: 2, countLabel: "people", badge: "public video" },
 ];
 
 export const DEMO_FLAGS = [
@@ -135,6 +135,6 @@ export const DEMO_FLAG_TYPES = [
 ];
 
 export const DEMO_PARKING_OVERVIEW = [
-  { id: "park_1", videoId: "s_12f1b7ce77", name: "Karachi road", frame: "/demo_thumb_workfloor.jpg", annotated: "/demo_workfloor.jpg", count: 3, countLabel: "vehicles", badge: "ANPR active" },
-  { id: "park_2", videoId: "s_e7aadcb4c8", name: "Parking garage exit", frame: "/demo_thumb_bank.jpg", annotated: "/demo_service.jpg", count: 2, countLabel: "vehicles", badge: "bay monitoring" },
+  { id: "park_1", videoId: "s_12f1b7ce77", name: "Karachi road", frame: "/samples/s_12f1b7ce77.jpg", annotated: "/samples/s_12f1b7ce77_ai.jpg", count: 35, countLabel: "vehicles", badge: "ANPR active" },
+  { id: "park_2", videoId: "s_e7aadcb4c8", name: "Parking garage exit", frame: "/samples/s_e7aadcb4c8.jpg", annotated: "/samples/s_e7aadcb4c8_ai.jpg", count: 3, countLabel: "vehicles", badge: "bay monitoring" },
 ];

@@ -130,12 +130,23 @@ const WallTile = memo(function WallTile({
     const evs = data.events;
     let last = -1;
     let ptr = 0;
+    const times = data.cols.t;
     const id = setInterval(() => {
       if (!v || !(v.duration > 0) || !data.frames) return;
-      const idx = Math.min(
-        data.frames - 1,
-        Math.max(0, Math.floor((v.currentTime / v.duration) * data.frames)),
-      );
+      let idx;
+      if (times && times.length === data.frames) {
+        // last frame at or before the video time (frames can be unevenly spaced)
+        let lo = 0;
+        let hi = times.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (times[mid] <= v.currentTime + 0.02) lo = mid;
+          else hi = mid - 1;
+        }
+        idx = lo;
+      } else {
+        idx = Math.min(data.frames - 1, Math.max(0, Math.floor((v.currentTime / v.duration) * data.frames)));
+      }
       if (idx === last) return;
       if (idx < last) ptr = 0; // the clip looped
       const fresh = [];
