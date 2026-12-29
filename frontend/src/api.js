@@ -1,4 +1,18 @@
+// API server address, set at build time when the dashboard is hosted separately
+// (VITE_API_BASE=https://monitorapi.example.com). Empty: same server as the dashboard.
+export const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/+$/, "");
+
+// server paths ("/api/...") -> full address of the API server
+export const apiUrl = (path) => (path && path.startsWith("/api") ? API_BASE + path : path);
+
+export function wsUrl(path) {
+  if (API_BASE) return API_BASE.replace(/^http/, "ws") + path;
+  const proto = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${window.location.host}${path}`;
+}
+
 async function request(method, url, body) {
+  url = apiUrl(url);
   const opts = { method, headers: {} };
   if (body instanceof FormData) {
     opts.body = body;
@@ -45,7 +59,7 @@ export function uploadVideo(file, onProgress) {
     const xhr = new XMLHttpRequest();
     const fd = new FormData();
     fd.append("file", file);
-    xhr.open("POST", "/api/videos");
+    xhr.open("POST", apiUrl("/api/videos"));
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
     };
@@ -64,9 +78,9 @@ export function uploadVideo(file, onProgress) {
   });
 }
 
-export const exportUrl = (sid, kind) => `/api/sessions/${sid}/export/${kind}`;
-export const thumbUrl = (vid) => `/api/videos/${vid}/thumb`;
+export const exportUrl = (sid, kind) => apiUrl(`/api/sessions/${sid}/export/${kind}`);
+export const thumbUrl = (vid) => apiUrl(`/api/videos/${vid}/thumb`);
 
-export const videoFileUrl = (vid) => `/api/videos/${vid}/file`;
-export const videoAnalyzedUrl = (vid) => `/api/videos/${vid}/analyzed`;
-export const sessionVideoUrl = (id) => `/api/sessions/${id}/video`;
+export const videoFileUrl = (vid) => apiUrl(`/api/videos/${vid}/file`);
+export const videoAnalyzedUrl = (vid) => apiUrl(`/api/videos/${vid}/analyzed`);
+export const sessionVideoUrl = (id) => apiUrl(`/api/sessions/${id}/video`);

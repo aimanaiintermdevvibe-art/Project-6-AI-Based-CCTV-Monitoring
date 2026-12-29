@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { exportUrl } from "../api.js";
+import { apiUrl, exportUrl } from "../api.js";
 import EventLog from "./EventLog.jsx";
 import Overview from "./Overview.jsx";
 import { StackedRows, StatTile, TimeAreaChart, TimeLineChart } from "./charts.jsx";
@@ -105,7 +105,7 @@ export default function ParkingDashboard({ view, videoPanel, exportId, demo, onO
                 {recentPlates.map((r) => (
                   <div key={r.key} className="rounded-lg border border-line-soft bg-[#f8fafc] p-2 flex items-center gap-2 min-w-0">
                     {r.plate_url ? (
-                      <img src={r.plate_url} alt="" className="h-8 w-16 object-contain rounded bg-white border border-line" />
+                      <img src={apiUrl(r.plate_url)} alt="" className="h-8 w-16 object-contain rounded bg-white border border-line" />
                     ) : (
                       <span className="h-8 w-16 rounded bg-white border border-line" />
                     )}
@@ -209,7 +209,7 @@ export default function ParkingDashboard({ view, videoPanel, exportId, demo, onO
                       <td>
                         {r.plate ? (
                           <div className="flex items-center gap-2">
-                            {r.plate_url && <img src={r.plate_url} alt="" className="h-6 rounded border border-line bg-white" />}
+                            {r.plate_url && <img src={apiUrl(r.plate_url)} alt="" className="h-6 rounded border border-line bg-white" />}
                             <span className="font-mono font-semibold tracking-wide text-ink">{r.plate}</span>
                             {r.plate_conf != null && <span className="text-[11px] text-muted num">{Math.round(r.plate_conf * 100)}%</span>}
                           </div>
@@ -217,7 +217,7 @@ export default function ParkingDashboard({ view, videoPanel, exportId, demo, onO
                           <span className="text-muted text-[12px]">Not readable</span>
                         )}
                       </td>
-                      <td>{r.snapshot_url ? <img src={r.snapshot_url} alt="" className="h-9 rounded border border-line" /> : <span className="text-muted">—</span>}</td>
+                      <td>{r.snapshot_url ? <img src={apiUrl(r.snapshot_url)} alt="" className="h-9 rounded border border-line" /> : <span className="text-muted">—</span>}</td>
                       <td className="pr-4 text-right text-ink-2 num">{r.duration != null ? fmtDuration(r.duration) : "—"}</td>
                     </tr>
                   ))}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { wsUrl } from "./api.js";
 
 const EMPTY = {
   session: null,
@@ -67,8 +68,7 @@ export function useSession(sessionId, imgRef, { onFrame } = {}) {
     let retry = null;
 
     const connect = () => {
-      const proto = window.location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${proto}://${window.location.host}/ws/${sessionId}`);
+      const ws = new WebSocket(wsUrl(`/ws/${sessionId}`));
       ws.binaryType = "blob";
       wsRef.current = ws;
       ws.onopen = () => setConnected(true);

@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -14,6 +15,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -40,6 +42,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AI-Based CCTV Monitoring", version=__version__, lifespan=lifespan)
+
+# A dashboard hosted on another domain may call this API. CCTV_CORS_ORIGINS lists the allowed
+# dashboard addresses (comma separated, e.g. "https://monitor.example.com"); default: any.
+_cors = [o.strip().rstrip("/") for o in os.environ.get("CCTV_CORS_ORIGINS", "*").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=_cors, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["Content-Disposition"])
 
 
 # ------------------------------------------------------------------- status
